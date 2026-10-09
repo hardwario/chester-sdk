@@ -76,18 +76,26 @@ applications:
   extends: .build_template
   script:
     - |
-      for application in chester/applications/*/; do
-        [[ "$application" == "chester/applications/_legacy/" ]] && continue
+      # Build every variant of every application (same matrix as GitHub CI).
+      failed=()
+      variants=$(python3 chester/.github/gen-matrix.py applications | python3 -c 'import json,sys; print("\n".join(json.load(sys.stdin)))')
+      for variant in ${variants}; do
+        application="chester/applications/${variant%%.*}"
         printf '\n\033[1;36m%s\033[0m\n' "**************************************************"
-        printf '\033[1;36mBuild: %s\033[0m\n' "${application%/}"
-        west build -d "${application}/build" "${application}"
-        if [[ -f "${application}/build/merged_chester_nrf52840.hex" ]]; then
-          echo "Application ${application} built successfully"
+        printf '\033[1;36mBuild: %s\033[0m\n' "${variant}"
+        cmd=$(python3 chester/.github/gen-applications.py "${variant}" cmd)
+        if (cd "${application}" && eval "${cmd}") && [[ -f "${application}/build/merged_chester_nrf52840.hex" ]]; then
+          echo "Variant ${variant} built successfully"
         else
-          echo "Application ${application} build failed - missing merged_chester_nrf52840.hex"
-          exit 1
+          echo "Variant ${variant} build failed"
+          failed+=("${variant}")
         fi
       done
+      if (( ${#failed[@]} )); then
+        printf '\nFailed variants:\n'
+        printf '  %s\n' "${failed[@]}"
+        exit 1
+      fi
 
 # Static guard: every device driver must have a CBOR (LTE) and LRW encode path.
 # A missing dispatch case silently drops that device's telemetry - the compiler and the
