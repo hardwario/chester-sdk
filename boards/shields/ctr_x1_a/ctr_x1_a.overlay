@@ -1,0 +1,41 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+&ctr_x1_a {
+	status = "okay";
+};
+
+&ctr_x1_a_ch0 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch1 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch2 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch3 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch4 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch5 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch6 {
+	status = "okay";
+};
+
+&ctr_x1_a_ch7 {
+	status = "okay";
+};

@@ -103,6 +103,67 @@
 		irq-gpios = <&gpio1 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 	};
 
+	/*
+	 * CHESTER-X1 in slot A: DS2482S-800, eight independent 1-Wire channels. The channels are
+	 * disabled with their parent so a build without the module never instantiates a channel
+	 * that points at a disabled bridge; the ctr_x1_a shield enables all of them.
+	 */
+	ctr_x1_a: ctr_x1_a@1e {
+		compatible = "maxim,ds2482-800";
+		status = "disabled";
+		reg = <0x1e>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		ctr_x1_a_ch0: ch@0 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <0>;
+		};
+
+		ctr_x1_a_ch1: ch@1 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <1>;
+		};
+
+		ctr_x1_a_ch2: ch@2 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <2>;
+		};
+
+		ctr_x1_a_ch3: ch@3 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <3>;
+		};
+
+		ctr_x1_a_ch4: ch@4 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <4>;
+		};
+
+		ctr_x1_a_ch5: ch@5 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <5>;
+		};
+
+		ctr_x1_a_ch6: ch@6 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <6>;
+		};
+
+		ctr_x1_a_ch7: ch@7 {
+			compatible = "maxim,ds2482-800-channel";
+			status = "disabled";
+			reg = <7>;
+		};
+	};
+
 	ctr_x0_pcal6416a_a: ctr_x0_pcal6416a_a@20 {
 		compatible = "nxp,pcal6416a";
 		status = "disabled";
