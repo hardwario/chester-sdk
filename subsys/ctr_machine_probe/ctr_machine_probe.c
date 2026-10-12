@@ -43,28 +43,45 @@ LOG_MODULE_REGISTER(ctr_machine_probe, CONFIG_CTR_MACHINE_PROBE_LOG_LEVEL);
 
 #define LIS2DH12_I2C_ADDR 0x19
 
+/*
+ * A probe slot is a `ctr_machine_probe_N` device tree node. The 1-Wire master it is reached
+ * through is its parent node, so slots can be spread over several masters -- the on-board
+ * DS2484 and the channels of a DS2482-800 (CHESTER-X1) -- and a probe found on a master is
+ * only ever bound to a slot under that same master. Missing labels are skipped, so an
+ * overlay may define fewer than ten slots.
+ */
+struct node {
+	const struct device *dev;
+	const struct device *bus;
+};
+
+#define NODE_ENTRY(n)                                                                              \
+	COND_CODE_1(DT_NODE_EXISTS(DT_NODELABEL(ctr_machine_probe_##n)),                           \
+		    ({.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_##n)),                   \
+		      .bus = DEVICE_DT_GET(DT_BUS(DT_NODELABEL(ctr_machine_probe_##n)))}, ),       \
+		    ())
+
+static const struct node m_nodes[] = {FOR_EACH(NODE_ENTRY, (), 0, 1, 2, 3, 4, 5, 6, 7, 8, 9)};
+
+BUILD_ASSERT(ARRAY_SIZE(m_nodes) > 0, "No `ctr_machine_probe_N` node defined");
+
+struct bus {
+	const struct device *dev;
+	struct ctr_w1 w1;
+};
+
 struct sensor {
 	uint64_t serial_number;
 	const struct device *dev;
+	struct bus *bus;
 };
 
 static K_MUTEX_DEFINE(m_lock);
 
-static struct ctr_w1 m_w1;
+static struct bus m_buses[ARRAY_SIZE(m_nodes)];
+static int m_bus_count;
 
-static struct sensor m_sensors[] = {
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_0))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_1))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_2))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_3))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_4))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_5))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_6))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_7))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_8))},
-	{.dev = DEVICE_DT_GET(DT_NODELABEL(ctr_machine_probe_9))},
-};
-
+static struct sensor m_sensors[ARRAY_SIZE(m_nodes)];
 static int m_count;
 
 static int tmp112_init(const struct device *dev)
@@ -487,9 +504,57 @@ static int lis2dh12_get_interrupt(const struct device *dev, bool *is_active)
 	return 0;
 }
 
+static void init_buses(void)
+{
+	if (m_bus_count) {
+		return;
+	}
+
+	for (size_t i = 0; i < ARRAY_SIZE(m_nodes); i++) {
+		bool known = false;
+
+		for (int j = 0; j < m_bus_count; j++) {
+			if (m_buses[j].dev == m_nodes[i].bus) {
+				known = true;
+				break;
+			}
+		}
+
+		if (!known) {
+			m_buses[m_bus_count++].dev = m_nodes[i].bus;
+		}
+	}
+}
+
+static const struct node *get_free_node(const struct device *bus)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(m_nodes); i++) {
+		if (m_nodes[i].bus != bus) {
+			continue;
+		}
+
+		bool taken = false;
+
+		for (int j = 0; j < m_count; j++) {
+			if (m_sensors[j].dev == m_nodes[i].dev) {
+				taken = true;
+				break;
+			}
+		}
+
+		if (!taken) {
+			return &m_nodes[i];
+		}
+	}
+
+	return NULL;
+}
+
 static int scan_callback(struct w1_rom rom, void *user_data)
 {
 	int ret;
+
+	struct bus *bus = user_data;
 
 	if (rom.family != 0x19) {
 		return 0;
@@ -497,40 +562,71 @@ static int scan_callback(struct w1_rom rom, void *user_data)
 
 	uint64_t serial_number = sys_get_le48(rom.serial);
 
-	if (m_count >= ARRAY_SIZE(m_sensors)) {
-		LOG_WRN("No more space for additional device: %llu", serial_number);
+	const struct node *node = get_free_node(bus->dev);
+	if (!node) {
+		LOG_WRN("No more space for additional device on %s: %llu", bus->dev->name,
+			serial_number);
 		return 0;
 	}
 
-	if (!device_is_ready(m_sensors[m_count].dev)) {
+	if (!device_is_ready(node->dev)) {
 		LOG_ERR("Device not ready");
 		return -ENODEV;
 	}
 
 	struct w1_slave_config config = {.rom = rom};
-	ret = ds28e17_set_w1_config(m_sensors[m_count].dev, config);
+	ret = ds28e17_set_w1_config(node->dev, config);
 	if (ret) {
 		LOG_ERR("Call `ds28e17_set_w1_config` failed: %d", ret);
 		return ret;
 	}
 
-	ret = ds28e17_write_config(m_sensors[m_count].dev, DS28E17_I2C_SPEED_100_KHZ);
+	ret = ds28e17_write_config(node->dev, DS28E17_I2C_SPEED_100_KHZ);
 	if (ret) {
 		LOG_ERR("Call `ds28e17_write_config` failed: %d", ret);
 		return ret;
 	}
 
-	ret = lis2dh12_init(m_sensors[m_count].dev);
+	ret = lis2dh12_init(node->dev);
 	if (ret) {
 		LOG_DBG("Skipping serial number: %llu", serial_number);
 		return 0;
 	}
 
-	m_sensors[m_count++].serial_number = serial_number;
+	m_sensors[m_count].serial_number = serial_number;
+	m_sensors[m_count].dev = node->dev;
+	m_sensors[m_count].bus = bus;
+	m_count++;
 
-	LOG_DBG("Registered serial number: %llu", serial_number);
+	LOG_DBG("Registered serial number: %llu (%s)", serial_number, bus->dev->name);
 
 	return 0;
+}
+
+static int scan_bus(struct bus *bus)
+{
+	int ret;
+	int res = 0;
+
+	ret = ctr_w1_acquire(&bus->w1, bus->dev);
+	if (ret) {
+		LOG_ERR("Call `ctr_w1_acquire` failed (%s): %d", bus->dev->name, ret);
+		return ret;
+	}
+
+	ret = ctr_w1_scan(&bus->w1, bus->dev, scan_callback, bus);
+	if (ret < 0) {
+		LOG_ERR("Call `ctr_w1_scan` failed (%s): %d", bus->dev->name, ret);
+		res = ret;
+	}
+
+	ret = ctr_w1_release(&bus->w1, bus->dev);
+	if (ret) {
+		LOG_ERR("Call `ctr_w1_release` failed (%s): %d", bus->dev->name, ret);
+		res = res ? res : ret;
+	}
+
+	return res;
 }
 
 int ctr_machine_probe_scan(void)
@@ -544,35 +640,25 @@ int ctr_machine_probe_scan(void)
 
 	k_mutex_lock(&m_lock, K_FOREVER);
 
-	static const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ds2484));
-
-	if (!device_is_ready(dev)) {
-		LOG_ERR("Device not ready");
-		k_mutex_unlock(&m_lock);
-		return -ENODEV;
-	}
-
-	ret = ctr_w1_acquire(&m_w1, dev);
-	if (ret) {
-		LOG_ERR("Call `ctr_w1_acquire` failed: %d", ret);
-		res = ret;
-		goto error;
-	}
+	init_buses();
 
 	m_count = 0;
 
-	ret = ctr_w1_scan(&m_w1, dev, scan_callback, NULL);
-	if (ret < 0) {
-		LOG_ERR("Call `ctr_w1_scan` failed: %d", ret);
-		res = ret;
-		goto error;
-	}
+	/*
+	 * A failing master does not stop the scan of the others: probes found on the healthy
+	 * ones are registered either way, and the first error is reported to the caller.
+	 */
+	for (int i = 0; i < m_bus_count; i++) {
+		if (!device_is_ready(m_buses[i].dev)) {
+			LOG_ERR("Device not ready: %s", m_buses[i].dev->name);
+			res = res ? res : -ENODEV;
+			continue;
+		}
 
-error:
-	ret = ctr_w1_release(&m_w1, dev);
-	if (ret) {
-		LOG_ERR("Call `ctr_w1_release` failed: %d", ret);
-		res = res ? res : ret;
+		ret = scan_bus(&m_buses[i]);
+		if (ret) {
+			res = res ? res : ret;
+		}
 	}
 
 	k_mutex_unlock(&m_lock);
@@ -604,7 +690,8 @@ int ctr_machine_probe_get_count(void)
 		k_mutex_unlock(&m_lock);                                                           \
 		return -ERANGE;                                                                    \
 	}                                                                                          \
-	static const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ds2484));                     \
+	const struct device *dev = m_sensors[index].bus->dev;                                      \
+	struct ctr_w1 *w1 = &m_sensors[index].bus->w1;                                             \
 	if (!device_is_ready(dev)) {                                                               \
 		LOG_ERR("Device not ready");                                                       \
 		k_mutex_unlock(&m_lock);                                                           \
@@ -613,7 +700,7 @@ int ctr_machine_probe_get_count(void)
 	if (serial_number) {                                                                       \
 		*serial_number = m_sensors[index].serial_number;                                   \
 	}                                                                                          \
-	ret = ctr_w1_acquire(&m_w1, dev);                                                          \
+	ret = ctr_w1_acquire(w1, dev);                                                             \
 	if (ret) {                                                                                 \
 		LOG_ERR("Call `ctr_w1_acquire` failed: %d", ret);                                  \
 		res = ret;                                                                         \
@@ -633,7 +720,7 @@ int ctr_machine_probe_get_count(void)
 
 #define COMM_EPILOGUE                                                                              \
 	error:                                                                                     \
-	ret = ctr_w1_release(&m_w1, dev);                                                          \
+	ret = ctr_w1_release(w1, dev);                                                             \
 	if (ret) {                                                                                 \
 		LOG_ERR("Call `ctr_w1_release` failed: %d", ret);                                  \
 		res = res ? res : ret;                                                             \
