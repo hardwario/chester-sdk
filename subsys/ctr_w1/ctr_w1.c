@@ -45,8 +45,12 @@ int ctr_w1_acquire(struct ctr_w1 *w1, const struct device *dev)
 		goto error;
 	}
 
+	/*
+	 * Not every 1-Wire master implements power management (the DS2482-800 driver does not),
+	 * in which case there is nothing to resume and -ENOSYS is not a failure.
+	 */
 	ret = pm_device_action_run(dev, PM_DEVICE_ACTION_RESUME);
-	if (ret && ret != -EALREADY) {
+	if (ret && ret != -EALREADY && ret != -ENOSYS) {
 		LOG_ERR("Call `pm_device_action_run` failed: %d", ret);
 		res = ret;
 		goto error;
@@ -105,7 +109,7 @@ int ctr_w1_release(struct ctr_w1 *w1, const struct device *dev)
 	}
 
 	ret = pm_device_action_run(dev, PM_DEVICE_ACTION_SUSPEND);
-	if (ret && ret != -EALREADY) {
+	if (ret && ret != -EALREADY && ret != -ENOSYS) {
 		LOG_ERR("Call `pm_device_action_run` failed: %d", ret);
 		res = ret;
 		goto error;
