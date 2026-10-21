@@ -603,7 +603,7 @@ static int scan_callback(struct w1_rom rom, void *user_data)
 	return 0;
 }
 
-static int scan_bus(struct bus *bus)
+static int scan_bus(struct bus *bus, bool *cleared)
 {
 	int ret;
 	int res = 0;
@@ -612,6 +612,16 @@ static int scan_bus(struct bus *bus)
 	if (ret) {
 		LOG_ERR("Call `ctr_w1_acquire` failed (%s): %d", bus->dev->name, ret);
 		return ret;
+	}
+
+	/*
+	 * The previous registrations are dropped only once a master has actually been
+	 * acquired: a scan that reaches no master at all keeps them, as the single-master
+	 * implementation did when the DS2484 was not ready or could not be acquired.
+	 */
+	if (!*cleared) {
+		m_count = 0;
+		*cleared = true;
 	}
 
 	ret = ctr_w1_scan(&bus->w1, bus->dev, scan_callback, bus);
@@ -642,7 +652,7 @@ int ctr_machine_probe_scan(void)
 
 	init_buses();
 
-	m_count = 0;
+	bool cleared = false;
 
 	/*
 	 * A failing master does not stop the scan of the others: probes found on the healthy
@@ -655,7 +665,7 @@ int ctr_machine_probe_scan(void)
 			continue;
 		}
 
-		ret = scan_bus(&m_buses[i]);
+		ret = scan_bus(&m_buses[i], &cleared);
 		if (ret) {
 			res = res ? res : ret;
 		}
