@@ -16,15 +16,48 @@
 #include <zephyr/shell/shell.h>
 
 /* Standard includes */
+#include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 
 LOG_MODULE_REGISTER(ctr_w1_shell, CONFIG_CTR_W1_LOG_LEVEL);
 
+/*
+ * Every enabled 1-Wire master the board describes: the on-board DS2484 and, with a
+ * CHESTER-X1 shield, each DS2482-800 channel. A channel is named after its bridge as well,
+ * since its own node name (`ch@0`) does not say which module it belongs to.
+ */
+struct master {
+	const struct device *dev;
+	const char *name;
+};
+
+#define DS2484_ENTRY(node) {.dev = DEVICE_DT_GET(node), .name = DT_NODE_FULL_NAME(node)},
+
+#define DS2482_800_CHANNEL_ENTRY(node)                                                             \
+	{.dev = DEVICE_DT_GET(node),                                                               \
+	 .name = DT_NODE_FULL_NAME(DT_PARENT(node)) "/" DT_NODE_FULL_NAME(node)},
+
+static const struct master m_masters[] = {
+	DT_FOREACH_STATUS_OKAY(maxim_ds2484, DS2484_ENTRY)
+		DT_FOREACH_STATUS_OKAY(maxim_ds2482_800_channel, DS2482_800_CHANNEL_ENTRY)};
+
 struct scan_shell_data {
 	const struct shell *shell;
 	int count;
 };
+
+static const char *family_name(uint8_t family)
+{
+	switch (family) {
+	case 0x19:
+		return "DS28E17 (machine/weight probe, soil sensor)";
+	case 0x28:
+		return "DS18B20 (thermometer)";
+	default:
+		return "unknown";
+	}
+}
 
 static int scan_callback(struct w1_rom rom, void *user_data)
 {
@@ -34,25 +67,30 @@ static int scan_callback(struct w1_rom rom, void *user_data)
 
 	uint64_t serial = sys_get_le48(rom.serial);
 
-	shell_print(data->shell, "[%d] family: 0x%02x  serial: 0x%012llx  rom: 0x%016llx",
-		    data->count, rom.family, (unsigned long long)serial,
+	shell_print(data->shell, "  [%d] family: 0x%02x %s  serial: 0x%012llx  rom: 0x%016llx",
+		    data->count, rom.family, family_name(rom.family), (unsigned long long)serial,
 		    (unsigned long long)w1_rom_to_uint64(&rom));
 
 	return 0;
 }
 
-static int cmd_w1_scan(const struct shell *shell, size_t argc, char **argv)
+static int scan_master(const struct shell *shell, const struct master *master)
 {
 	int ret;
 
-	static const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ds2484));
+	shell_print(shell, "%s:", master->name);
+
+	if (!device_is_ready(master->dev)) {
+		shell_print(shell, "  not ready (module not fitted?)");
+		return -ENODEV;
+	}
 
 	struct ctr_w1 w1;
 
-	ret = ctr_w1_acquire(&w1, dev);
+	ret = ctr_w1_acquire(&w1, master->dev);
 	if (ret) {
-		LOG_ERR("Call `ctr_w1_acquire` failed: %d", ret);
-		shell_error(shell, "command failed");
+		LOG_ERR("Call `ctr_w1_acquire` failed (%s): %d", master->name, ret);
+		shell_print(shell, "  acquire failed: %d", ret);
 		return ret;
 	}
 
@@ -61,22 +99,44 @@ static int cmd_w1_scan(const struct shell *shell, size_t argc, char **argv)
 		.count = 0,
 	};
 
-	ret = ctr_w1_scan(&w1, dev, scan_callback, &data);
+	ret = ctr_w1_scan(&w1, master->dev, scan_callback, &data);
 	if (ret) {
-		LOG_ERR("Call `ctr_w1_scan` failed: %d", ret);
-		shell_error(shell, "command failed");
-		ctr_w1_release(&w1, dev);
+		LOG_ERR("Call `ctr_w1_scan` failed (%s): %d", master->name, ret);
+		shell_print(shell, "  scan failed: %d", ret);
+		ctr_w1_release(&w1, master->dev);
 		return ret;
 	}
 
-	ret = ctr_w1_release(&w1, dev);
+	ret = ctr_w1_release(&w1, master->dev);
 	if (ret) {
-		LOG_ERR("Call `ctr_w1_release` failed: %d", ret);
-		shell_error(shell, "command failed");
+		LOG_ERR("Call `ctr_w1_release` failed (%s): %d", master->name, ret);
+		shell_print(shell, "  release failed: %d", ret);
 		return ret;
 	}
 
-	shell_print(shell, "found %d device(s)", data.count);
+	shell_print(shell, "  found %d device(s)", data.count);
+
+	return 0;
+}
+
+static int cmd_w1_scan(const struct shell *shell, size_t argc, char **argv)
+{
+	int ret;
+	int res = 0;
+
+	/* A master that fails is reported and skipped; the others are still scanned. */
+	for (size_t i = 0; i < ARRAY_SIZE(m_masters); i++) {
+		ret = scan_master(shell, &m_masters[i]);
+		if (ret) {
+			res = res ? res : ret;
+		}
+	}
+
+	if (res) {
+		shell_error(shell, "command failed");
+		return res;
+	}
+
 	shell_print(shell, "command succeeded");
 
 	return 0;
@@ -101,7 +161,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	sub_w1,
 
 	SHELL_CMD_ARG(scan, NULL,
-	              "Scan 1-Wire bus for devices.",
+	              "Scan every 1-Wire bus for devices.",
 	              cmd_w1_scan, 1, 0),
 
 	SHELL_SUBCMD_SET_END
