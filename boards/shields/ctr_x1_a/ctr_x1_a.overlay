@@ -4,6 +4,20 @@
  * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
  */
 
+/*
+ * The module's 1-Wire side is powered from A0 (P0.03), and the DS2482-800 has to see that
+ * power before its driver initializes: started unpowered, the bridge either fails to
+ * initialize or fails every channel's reset with -EIO. A hog drives A0 at GPIO init,
+ * ahead of the 1-Wire drivers.
+ */
+&gpio0 {
+	ctr_x1_a_power: ctr_x1_a_power {
+		gpio-hog;
+		gpios = <3 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
 &ctr_x1_a {
 	status = "okay";
 };
