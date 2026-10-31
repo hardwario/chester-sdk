@@ -30,13 +30,26 @@ LOG_MODULE_REGISTER(ctr_w1_shell, CONFIG_CTR_W1_LOG_LEVEL);
 struct master {
 	const struct device *dev;
 	const char *name;
+	/* CHESTER-X1 terminal number, 0 if the channel is not on an X1. */
+	int port;
 };
+
+/*
+ * CHESTER-X1 does not wire its terminals in chip-channel order: ports 1..4 are ch@3, ch@2,
+ * ch@1, ch@0 and ports 5..8 are ch@4..ch@7.
+ */
+#define X1_PORT(ch) ((ch) < 4 ? 4 - (ch) : (ch) + 1)
+
+#define IS_X1_CHANNEL(node)                                                                        \
+	(DT_SAME_NODE(DT_PARENT(node), DT_NODELABEL(ctr_x1_a)) ||                                  \
+	 DT_SAME_NODE(DT_PARENT(node), DT_NODELABEL(ctr_x1_b)))
 
 #define DS2484_ENTRY(node) {.dev = DEVICE_DT_GET(node), .name = DT_NODE_FULL_NAME(node)},
 
 #define DS2482_800_CHANNEL_ENTRY(node)                                                             \
 	{.dev = DEVICE_DT_GET(node),                                                               \
-	 .name = DT_NODE_FULL_NAME(DT_PARENT(node)) "/" DT_NODE_FULL_NAME(node)},
+	 .name = DT_NODE_FULL_NAME(DT_PARENT(node)) "/" DT_NODE_FULL_NAME(node),                   \
+	 .port = IS_X1_CHANNEL(node) ? X1_PORT(DT_REG_ADDR(node)) : 0},
 
 static const struct master m_masters[] = {
 	DT_FOREACH_STATUS_OKAY(maxim_ds2484, DS2484_ENTRY)
@@ -78,7 +91,11 @@ static int scan_master(const struct shell *shell, const struct master *master)
 {
 	int ret;
 
-	shell_print(shell, "%s:", master->name);
+	if (master->port) {
+		shell_print(shell, "%s (X1 port %d):", master->name, master->port);
+	} else {
+		shell_print(shell, "%s:", master->name);
+	}
 
 	if (!device_is_ready(master->dev)) {
 		shell_print(shell, "  not ready (module not fitted?)");
