@@ -1,0 +1,56 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+/*
+ * The module's 1-Wire side is powered from B0 (P0.28) in slot B, as from A0 in slot A, and
+ * the DS2482-800 has to see that power before its driver initializes: started unpowered,
+ * the bridge either fails to initialize or fails every channel's reset with -EIO. A hog
+ * drives B0 at GPIO init, ahead of the 1-Wire drivers. B0 is also the line other slot-B
+ * modules use (X0, X2-Modbus, X9), which is fine: a slot holds one module.
+ */
+&gpio0 {
+	ctr_x1_b_power: ctr_x1_b_power {
+		gpio-hog;
+		gpios = <28 GPIO_ACTIVE_HIGH>;
+		output-high;
+	};
+};
+
+&ctr_x1_b {
+	status = "okay";
+};
+
+&ctr_x1_b_ch0 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch1 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch2 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch3 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch4 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch5 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch6 {
+	status = "okay";
+};
+
+&ctr_x1_b_ch7 {
+	status = "okay";
+};
