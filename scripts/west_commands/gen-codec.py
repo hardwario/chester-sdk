@@ -52,7 +52,34 @@ def iter_items(items, prefix, key_words):
                 yield from iter_items(values, f'{prefix}{key}{key_separator}', key_words)
 
 
-def load_yaml(filename):
+def expand_includes(items, topdir, filename):
+    '''Expand `$include: <path>` items; path is relative to the west topdir.'''
+    result = []
+    for item in items:
+        if isinstance(item, dict) and len(item) == 1:
+            key = list(item.keys())[0]
+            values = item[key]
+            if key == '$include':
+                if not isinstance(values, str) or os.path.isabs(values):
+                    raise Exception(
+                        f'Invalid $include {values!r} in {filename}, '
+                        'expecting a path relative to the workspace root')
+                path = os.path.normpath(os.path.join(topdir, values))
+                if not os.path.isfile(path):
+                    raise Exception(f'Missing $include {values} in {filename}')
+                with open(path, 'r') as f:
+                    included = yaml.safe_load(f)
+                if not isinstance(included, list):
+                    raise Exception(f'Invalid $include {values} in {filename}, expecting a list of items')
+                result.extend(expand_includes(included, topdir, path))
+                continue
+            if isinstance(values, list):
+                item = {key: expand_includes(values, topdir, filename)}
+        result.append(item)
+    return result
+
+
+def load_yaml(filename, topdir):
     with open(filename, 'r') as f:
         codec = yaml.safe_load(f)
 
@@ -81,6 +108,8 @@ def load_yaml(filename):
 
         if not isinstance(codec['schema'], list):
             raise Exception(f'Invalid codec file {filename} invalid schema')
+
+        codec['schema'] = expand_includes(codec['schema'], topdir, filename)
 
         key_list = []
         key_dict = {}
@@ -211,14 +240,14 @@ class GenerateCodec(WestCommand):
 
         if os.path.isfile(args.decoder):
             print('Loaded decoder from %s' % args.decoder)
-            codec = load_yaml(args.decoder)
+            codec = load_yaml(args.decoder, self.topdir)
             if codec['type'] != 'decoder':
                 raise Exception('Invalid codec file, expecting decoder')
             codecs['decoder'] = codec
 
         if os.path.isfile(args.encoder):
             print('Loaded encoder from %s' % args.encoder)
-            codec = load_yaml(args.encoder)
+            codec = load_yaml(args.encoder, self.topdir)
             if codec['type'] != 'encoder':
                 raise Exception('Invalid codec file, expecting encoder')
             codecs['encoder'] = codec
