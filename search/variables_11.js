@@ -2,7 +2,7 @@ var searchData=
 [
   ['rai_0',['rai',['../structctr__lte__v2__send__recv__param.html#a16cc41d0dd4030b254d76b0b41937881',1,'ctr_lte_v2_send_recv_param']]],
   ['read_5fmeasurement_1',['read_measurement',['../structctr__pm3006s__driver__api.html#ac0230ec01fc715b8616a90a6881fb347',1,'ctr_pm3006s_driver_api']]],
-  ['recv_2',['recv',['../unionctr__cloud__event__data.html#ab82114bde347f2db56a8aecf4d4ee98e',1,'ctr_cloud_event_data']]],
+  ['recv_2',['recv',['../unionctr__lrw__event__data.html#a6d9cab1969182b2d3983176b348f49fe',1,'ctr_lrw_event_data::recv()'],['../unionctr__cloud__event__data.html#ab82114bde347f2db56a8aecf4d4ee98e',1,'ctr_cloud_event_data::recv()']]],
   ['recv_5fbuf_3',['recv_buf',['../structctr__lte__v2__send__recv__param.html#a6b943f8e328e355d533e53e1e2905443',1,'ctr_lte_v2_send_recv_param']]],
   ['recv_5fdata_4',['recv_data',['../structctr__lte__link__driver__api.html#a1f7995f4d1c11b79c871956004f022c0',1,'ctr_lte_link_driver_api']]],
   ['recv_5flen_5',['recv_len',['../structctr__lte__v2__send__recv__param.html#acac7c5e1b392dfbc15acf58b3827f552',1,'ctr_lte_v2_send_recv_param']]],

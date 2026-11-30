@@ -2,7 +2,7 @@ var searchData=
 [
   ['rai_0',['rai',['../structctr__lte__v2__send__recv__param.html#a16cc41d0dd4030b254d76b0b41937881',1,'ctr_lte_v2_send_recv_param']]],
   ['read_5fmeasurement_1',['read_measurement',['../structctr__pm3006s__driver__api.html#ac0230ec01fc715b8616a90a6881fb347',1,'ctr_pm3006s_driver_api']]],
-  ['recv_2',['recv',['../unionctr__cloud__event__data.html#ab82114bde347f2db56a8aecf4d4ee98e',1,'ctr_cloud_event_data']]],
+  ['recv_2',['recv',['../unionctr__lrw__event__data.html#a6d9cab1969182b2d3983176b348f49fe',1,'ctr_lrw_event_data::recv()'],['../unionctr__cloud__event__data.html#ab82114bde347f2db56a8aecf4d4ee98e',1,'ctr_cloud_event_data::recv()']]],
   ['recv_5fbuf_3',['recv_buf',['../structctr__lte__v2__send__recv__param.html#a6b943f8e328e355d533e53e1e2905443',1,'ctr_lte_v2_send_recv_param']]],
   ['recv_5fdata_4',['recv_data',['../structctr__lte__link__driver__api.html#a1f7995f4d1c11b79c871956004f022c0',1,'ctr_lte_link_driver_api']]],
   ['recv_5flen_5',['recv_len',['../structctr__lte__v2__send__recv__param.html#acac7c5e1b392dfbc15acf58b3827f552',1,'ctr_lte_v2_send_recv_param']]],
@@ -15,7 +15,7 @@ var searchData=
   ['result_12',['result',['../structctr__lte__v2__conn__param.html#a7320f17c2cecdda1c1e137492c85b5e4',1,'ctr_lte_v2_conn_param']]],
   ['retry_5fcount_13',['retry_count',['../structctr__lte__v2__send__recv__param.html#a24f3e87678c4e9bd6086e09f45dcba64',1,'ctr_lte_v2_send_recv_param']]],
   ['rms_14',['rms',['../structctr__k1__result.html#a8c92b3f41d1fed2f343aef88ac0501f4',1,'ctr_k1_result::rms()'],['../structctr__x7__result.html#af36202c056e484295a76ba403122d371',1,'ctr_x7_result::rms()']]],
-  ['rsrp_15',['rsrp',['../structctr__lte__eval.html#a9c5a3714752b3b94cc7b522479798d39',1,'ctr_lte_eval::rsrp()'],['../structctr__lte__v2__conn__param.html#a9c9a007d477bc71c95e654a91e47bc1d',1,'ctr_lte_v2_conn_param::rsrp()']]],
+  ['rsrp_15',['rsrp',['../structctr__lte__v2__conn__param.html#a9c9a007d477bc71c95e654a91e47bc1d',1,'ctr_lte_v2_conn_param::rsrp()'],['../structctr__lte__eval.html#a9c5a3714752b3b94cc7b522479798d39',1,'ctr_lte_eval::rsrp()']]],
   ['rsrq_16',['rsrq',['../structctr__lte__eval.html#a090d0a4e71615bad29cf0fd8933fead4',1,'ctr_lte_eval::rsrq()'],['../structctr__lte__v2__conn__param.html#afee49014603a91f6f78fc16b61e36241',1,'ctr_lte_v2_conn_param::rsrq()']]],
   ['rx_5fdisabled_5fsem_17',['rx_disabled_sem',['../structctr__lrw__link__data.html#ae8161d639161789b881cbbe3e0b099ec',1,'ctr_lrw_link_data']]],
   ['rx_5ffifo_18',['rx_fifo',['../structctr__lrw__link__data.html#a813965c015db9ef169b180c0ca80c965',1,'ctr_lrw_link_data']]],

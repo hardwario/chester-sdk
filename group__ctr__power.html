@@ -139,6 +139,12 @@ Functions</h2></td></tr>
 <tr class="memitem:ga33d20b846167f5e6518111beeed16fc3"><td class="memItemLeft" align="right" valign="top">enum <a class="el" href="group__ctr__power.html#ga20eb708dafea8ea9a4f662133167d726">ctr_power_source</a>&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3">ctr_power_get_source</a> (void)</td></tr>
 <tr class="memdesc:ga33d20b846167f5e6518111beeed16fc3"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the detected external power source.  <a href="group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3">More...</a><br /></td></tr>
 <tr class="separator:ga33d20b846167f5e6518111beeed16fc3"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ga1be76ec14222b42f2907f851aaa96639"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639">ctr_power_sample_system</a> (k_timeout_t delay)</td></tr>
+<tr class="memdesc:ga1be76ec14222b42f2907f851aaa96639"><td class="mdescLeft">&#160;</td><td class="mdescRight">Measure the system (battery) voltage after <code>delay</code>, e.g. once the external line is lost and the system runs from its cells. The 12-hour period continues from that sample. The measurement takes about 10 s and loads the cells meanwhile. It runs on the system work queue, or on its own one with CONFIG_CTR_POWER_SYSTEM_WORK_Q (default with CTR_LRW).  <a href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639">More...</a><br /></td></tr>
+<tr class="separator:ga1be76ec14222b42f2907f851aaa96639"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:ga0788c085e3e2ed2c0a1322ebe07bfaef"><td class="memItemLeft" align="right" valign="top">int&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef">ctr_power_get_system_voltage</a> (float *voltage_rest, int64_t *sample_ms)</td></tr>
+<tr class="memdesc:ga0788c085e3e2ed2c0a1322ebe07bfaef"><td class="mdescLeft">&#160;</td><td class="mdescRight">Get the last system (battery) voltage measured at rest. Sampled 60 s after init, every 12 hours, and on <a class="el" href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639" title="Measure the system (battery) voltage after delay, e.g. once the external line is lost and the system ...">ctr_power_sample_system()</a>.  <a href="group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef">More...</a><br /></td></tr>
+<tr class="separator:ga0788c085e3e2ed2c0a1322ebe07bfaef"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
 <a name="details" id="details"></a><h2 class="groupheader">Detailed Description</h2>
 <h2 class="groupheader">Typedef Documentation</h2>
@@ -219,6 +225,49 @@ Functions</h2></td></tr>
 
 </div>
 </div>
+<a id="ga0788c085e3e2ed2c0a1322ebe07bfaef" name="ga0788c085e3e2ed2c0a1322ebe07bfaef"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ga0788c085e3e2ed2c0a1322ebe07bfaef">&#9670;&#160;</a></span>ctr_power_get_system_voltage()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int ctr_power_get_system_voltage </td>
+          <td>(</td>
+          <td class="paramtype">float *&#160;</td>
+          <td class="paramname"><em>voltage_rest</em>, </td>
+        </tr>
+        <tr>
+          <td class="paramkey"></td>
+          <td></td>
+          <td class="paramtype">int64_t *&#160;</td>
+          <td class="paramname"><em>sample_ms</em>&#160;</td>
+        </tr>
+        <tr>
+          <td></td>
+          <td>)</td>
+          <td></td><td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Get the last system (battery) voltage measured at rest. Sampled 60 s after init, every 12 hours, and on <a class="el" href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639" title="Measure the system (battery) voltage after delay, e.g. once the external line is lost and the system ...">ctr_power_sample_system()</a>. </p>
+<dl class="params"><dt>Parameters</dt><dd>
+  <table class="params">
+    <tr><td class="paramdir">[out]</td><td class="paramname">voltage_rest</td><td>Voltage in volts. </td></tr>
+    <tr><td class="paramdir">[out]</td><td class="paramname">sample_ms</td><td>Uptime when that measurement started (k_uptime_get()), to tell whether it was taken after an event. </td></tr>
+  </table>
+  </dd>
+</dl>
+<dl class="retval"><dt>Return values</dt><dd>
+  <table class="retval">
+    <tr><td class="paramname">-ENODATA</td><td>No successful sample yet. </td></tr>
+  </table>
+  </dd>
+</dl>
+
+</div>
+</div>
 <a id="gad48477a5e88ca63701d4a145ea0defcf" name="gad48477a5e88ca63701d4a145ea0defcf"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#gad48477a5e88ca63701d4a145ea0defcf">&#9670;&#160;</a></span>ctr_power_init()</h2>
 
@@ -253,6 +302,26 @@ Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
+
+</div>
+</div>
+<a id="ga1be76ec14222b42f2907f851aaa96639" name="ga1be76ec14222b42f2907f851aaa96639"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#ga1be76ec14222b42f2907f851aaa96639">&#9670;&#160;</a></span>ctr_power_sample_system()</h2>
+
+<div class="memitem">
+<div class="memproto">
+      <table class="memname">
+        <tr>
+          <td class="memname">int ctr_power_sample_system </td>
+          <td>(</td>
+          <td class="paramtype">k_timeout_t&#160;</td>
+          <td class="paramname"><em>delay</em></td><td>)</td>
+          <td></td>
+        </tr>
+      </table>
+</div><div class="memdoc">
+
+<p>Measure the system (battery) voltage after <code>delay</code>, e.g. once the external line is lost and the system runs from its cells. The 12-hour period continues from that sample. The measurement takes about 10 s and loads the cells meanwhile. It runs on the system work queue, or on its own one with CONFIG_CTR_POWER_SYSTEM_WORK_Q (default with CTR_LRW). </p>
 
 </div>
 </div>

@@ -151,26 +151,32 @@ $(document).ready(function(){initNavTree('ctr__power_8h_source.html',''); initRe
 <div class="line"><a id="l00067" name="l00067"></a><span class="lineno">   67</span> </div>
 <div class="line"><a id="l00074" name="l00074"></a><span class="lineno"><a class="line" href="group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3">   74</a></span><span class="keyword">enum</span> <a class="code hl_enumeration" href="group__ctr__power.html#ga20eb708dafea8ea9a4f662133167d726">ctr_power_source</a> <a class="code hl_function" href="group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3">ctr_power_get_source</a>(<span class="keywordtype">void</span>);</div>
 <div class="line"><a id="l00075" name="l00075"></a><span class="lineno">   75</span> </div>
-<div class="line"><a id="l00076" name="l00076"></a><span class="lineno">   76</span><span class="preprocessor">#if defined(CONFIG_CTR_POWER_CBOR)</span></div>
-<div class="line"><a id="l00077" name="l00077"></a><span class="lineno">   77</span> </div>
-<div class="line"><a id="l00086" name="l00086"></a><span class="lineno">   86</span><span class="keywordtype">int</span> ctr_power_cbor_encode(zcbor_state_t *zs);</div>
-<div class="line"><a id="l00087" name="l00087"></a><span class="lineno">   87</span> </div>
-<div class="line"><a id="l00088" name="l00088"></a><span class="lineno">   88</span><span class="preprocessor">#endif </span><span class="comment">/* defined(CONFIG_CTR_POWER_CBOR) */</span><span class="preprocessor"></span></div>
-<div class="line"><a id="l00089" name="l00089"></a><span class="lineno">   89</span> </div>
-<div class="line"><a id="l00090" name="l00090"></a><span class="lineno">   90</span><span class="preprocessor">#if defined(CONFIG_CTR_POWER_LRW)</span></div>
-<div class="line"><a id="l00091" name="l00091"></a><span class="lineno">   91</span> </div>
-<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span><span class="keywordtype">int</span> ctr_power_lrw_encode(<span class="keyword">struct</span> <a class="code hl_struct" href="structctr__buf.html">ctr_buf</a> *buf);</div>
-<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span> </div>
-<div class="line"><a id="l00122" name="l00122"></a><span class="lineno">  122</span><span class="keywordtype">int</span> ctr_power_lrw_encode_external(<span class="keyword">struct</span> <a class="code hl_struct" href="structctr__buf.html">ctr_buf</a> *buf);</div>
-<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span> </div>
-<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span><span class="preprocessor">#endif </span><span class="comment">/* defined(CONFIG_CTR_POWER_LRW) */</span><span class="preprocessor"></span></div>
-<div class="line"><a id="l00125" name="l00125"></a><span class="lineno">  125</span> </div>
-<div class="line"><a id="l00128" name="l00128"></a><span class="lineno">  128</span><span class="preprocessor">#ifdef __cplusplus</span></div>
-<div class="line"><a id="l00129" name="l00129"></a><span class="lineno">  129</span>}</div>
-<div class="line"><a id="l00130" name="l00130"></a><span class="lineno">  130</span><span class="preprocessor">#endif</span></div>
-<div class="line"><a id="l00131" name="l00131"></a><span class="lineno">  131</span> </div>
-<div class="line"><a id="l00132" name="l00132"></a><span class="lineno">  132</span><span class="preprocessor">#endif </span><span class="comment">/* CHESTER_INCLUDE_CTR_POWER_H_ */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00082" name="l00082"></a><span class="lineno"><a class="line" href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639">   82</a></span><span class="keywordtype">int</span> <a class="code hl_function" href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639">ctr_power_sample_system</a>(k_timeout_t delay);</div>
+<div class="line"><a id="l00083" name="l00083"></a><span class="lineno">   83</span> </div>
+<div class="line"><a id="l00092" name="l00092"></a><span class="lineno"><a class="line" href="group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef">   92</a></span><span class="keywordtype">int</span> <a class="code hl_function" href="group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef">ctr_power_get_system_voltage</a>(<span class="keywordtype">float</span> *voltage_rest, int64_t *sample_ms);</div>
+<div class="line"><a id="l00093" name="l00093"></a><span class="lineno">   93</span> </div>
+<div class="line"><a id="l00094" name="l00094"></a><span class="lineno">   94</span><span class="preprocessor">#if defined(CONFIG_CTR_POWER_CBOR)</span></div>
+<div class="line"><a id="l00095" name="l00095"></a><span class="lineno">   95</span> </div>
+<div class="line"><a id="l00104" name="l00104"></a><span class="lineno">  104</span><span class="keywordtype">int</span> ctr_power_cbor_encode(zcbor_state_t *zs);</div>
+<div class="line"><a id="l00105" name="l00105"></a><span class="lineno">  105</span> </div>
+<div class="line"><a id="l00106" name="l00106"></a><span class="lineno">  106</span><span class="preprocessor">#endif </span><span class="comment">/* defined(CONFIG_CTR_POWER_CBOR) */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00107" name="l00107"></a><span class="lineno">  107</span> </div>
+<div class="line"><a id="l00108" name="l00108"></a><span class="lineno">  108</span><span class="preprocessor">#if defined(CONFIG_CTR_POWER_LRW)</span></div>
+<div class="line"><a id="l00109" name="l00109"></a><span class="lineno">  109</span> </div>
+<div class="line"><a id="l00123" name="l00123"></a><span class="lineno">  123</span><span class="keywordtype">int</span> ctr_power_lrw_encode(<span class="keyword">struct</span> <a class="code hl_struct" href="structctr__buf.html">ctr_buf</a> *buf);</div>
+<div class="line"><a id="l00124" name="l00124"></a><span class="lineno">  124</span> </div>
+<div class="line"><a id="l00140" name="l00140"></a><span class="lineno">  140</span><span class="keywordtype">int</span> ctr_power_lrw_encode_external(<span class="keyword">struct</span> <a class="code hl_struct" href="structctr__buf.html">ctr_buf</a> *buf);</div>
+<div class="line"><a id="l00141" name="l00141"></a><span class="lineno">  141</span> </div>
+<div class="line"><a id="l00142" name="l00142"></a><span class="lineno">  142</span><span class="preprocessor">#endif </span><span class="comment">/* defined(CONFIG_CTR_POWER_LRW) */</span><span class="preprocessor"></span></div>
+<div class="line"><a id="l00143" name="l00143"></a><span class="lineno">  143</span> </div>
+<div class="line"><a id="l00146" name="l00146"></a><span class="lineno">  146</span><span class="preprocessor">#ifdef __cplusplus</span></div>
+<div class="line"><a id="l00147" name="l00147"></a><span class="lineno">  147</span>}</div>
+<div class="line"><a id="l00148" name="l00148"></a><span class="lineno">  148</span><span class="preprocessor">#endif</span></div>
+<div class="line"><a id="l00149" name="l00149"></a><span class="lineno">  149</span> </div>
+<div class="line"><a id="l00150" name="l00150"></a><span class="lineno">  150</span><span class="preprocessor">#endif </span><span class="comment">/* CHESTER_INCLUDE_CTR_POWER_H_ */</span><span class="preprocessor"></span></div>
 <div class="ttc" id="actr__buf_8h_html"><div class="ttname"><a href="ctr__buf_8h.html">ctr_buf.h</a></div></div>
+<div class="ttc" id="agroup__ctr__power_html_ga0788c085e3e2ed2c0a1322ebe07bfaef"><div class="ttname"><a href="group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef">ctr_power_get_system_voltage</a></div><div class="ttdeci">int ctr_power_get_system_voltage(float *voltage_rest, int64_t *sample_ms)</div><div class="ttdoc">Get the last system (battery) voltage measured at rest. Sampled 60 s after init, every 12 hours,...</div></div>
+<div class="ttc" id="agroup__ctr__power_html_ga1be76ec14222b42f2907f851aaa96639"><div class="ttname"><a href="group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639">ctr_power_sample_system</a></div><div class="ttdeci">int ctr_power_sample_system(k_timeout_t delay)</div><div class="ttdoc">Measure the system (battery) voltage after delay, e.g. once the external line is lost and the system ...</div></div>
 <div class="ttc" id="agroup__ctr__power_html_ga20eb708dafea8ea9a4f662133167d726"><div class="ttname"><a href="group__ctr__power.html#ga20eb708dafea8ea9a4f662133167d726">ctr_power_source</a></div><div class="ttdeci">ctr_power_source</div><div class="ttdef"><b>Definition:</b> ctr_power.h:34</div></div>
 <div class="ttc" id="agroup__ctr__power_html_ga33d20b846167f5e6518111beeed16fc3"><div class="ttname"><a href="group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3">ctr_power_get_source</a></div><div class="ttdeci">enum ctr_power_source ctr_power_get_source(void)</div><div class="ttdoc">Get the detected external power source.</div></div>
 <div class="ttc" id="agroup__ctr__power_html_ga6688e924ce423deeadec66fe59ec195e"><div class="ttname"><a href="group__ctr__power.html#ga6688e924ce423deeadec66fe59ec195e">ctr_power_event_cb</a></div><div class="ttdeci">void(* ctr_power_event_cb)(const struct ctr_power_event *event, void *user_data)</div><div class="ttdef"><b>Definition:</b> ctr_power.h:55</div></div>

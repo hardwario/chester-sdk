@@ -14,5 +14,7 @@ var ctr__power_8h =
       [ "CTR_POWER_SOURCE_CTR_X10", "group__ctr__power.html#gga20eb708dafea8ea9a4f662133167d726aa4ba77b2d1e113530fe40c3fe6ad639c", null ]
     ] ],
     [ "ctr_power_get_source", "group__ctr__power.html#ga33d20b846167f5e6518111beeed16fc3", null ],
-    [ "ctr_power_init", "group__ctr__power.html#gad48477a5e88ca63701d4a145ea0defcf", null ]
+    [ "ctr_power_get_system_voltage", "group__ctr__power.html#ga0788c085e3e2ed2c0a1322ebe07bfaef", null ],
+    [ "ctr_power_init", "group__ctr__power.html#gad48477a5e88ca63701d4a145ea0defcf", null ],
+    [ "ctr_power_sample_system", "group__ctr__power.html#ga1be76ec14222b42f2907f851aaa96639", null ]
 ];

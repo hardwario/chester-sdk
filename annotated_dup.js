@@ -20,6 +20,7 @@ var annotated_dup =
     [ "ctr_led_seq", "structctr__led__seq.html", "structctr__led__seq" ],
     [ "ctr_lrw_data_join_err", "structctr__lrw__data__join__err.html", "structctr__lrw__data__join__err" ],
     [ "ctr_lrw_data_join_ok", "structctr__lrw__data__join__ok.html", "structctr__lrw__data__join__ok" ],
+    [ "ctr_lrw_data_recv", "structctr__lrw__data__recv.html", "structctr__lrw__data__recv" ],
     [ "ctr_lrw_data_send_err", "structctr__lrw__data__send__err.html", "structctr__lrw__data__send__err" ],
     [ "ctr_lrw_data_send_ok", "structctr__lrw__data__send__ok.html", "structctr__lrw__data__send__ok" ],
     [ "ctr_lrw_data_start_err", "structctr__lrw__data__start__err.html", "structctr__lrw__data__start__err" ],
