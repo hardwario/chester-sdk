@@ -37,6 +37,9 @@ LOG_MODULE_REGISTER(ctr_power, CONFIG_CTR_POWER_LOG_LEVEL);
 
 static K_MUTEX_DEFINE(m_lock);
 
+/* Uptime of the last successful system sample, -1 before the first one. Under m_lock. */
+static int64_t m_system_sample_ms = -1;
+
 static struct ctr_power_data m_data = {
 	.line_voltage = NAN,
 	.backup_voltage = NAN,
@@ -227,6 +230,9 @@ static int sample_system(void)
 	float voltage_load = NAN;
 	float current_load = NAN;
 
+	/* The measurement takes seconds; its time is when it started */
+	int64_t start_ms = k_uptime_get();
+
 	if (!device_is_ready(dev)) {
 		LOG_ERR("Device not ready");
 		ret = -ENODEV;
@@ -259,6 +265,9 @@ static int sample_system(void)
 
 exit:
 	k_mutex_lock(&m_lock, K_FOREVER);
+	if (ret == 0) {
+		m_system_sample_ms = start_ms;
+	}
 	m_data.system_voltage_rest = voltage_rest;
 	m_data.system_voltage_load = voltage_load;
 	m_data.system_current_load = current_load;
@@ -268,10 +277,16 @@ exit:
 }
 
 /*
- * NOTE: Both work items run on the system workqueue, and `sample_system` blocks for
- * roughly 10 seconds inside `ctr_batt`. This is a deliberate temporary trade-off to save
- * RAM; move to a dedicated queue once the battery measurement is made asynchronous.
+ * NOTE: `sample_system` blocks for roughly 10 seconds inside `ctr_batt`. With
+ * CONFIG_CTR_POWER_SYSTEM_WORK_Q it runs on its own work queue, so the system work queue
+ * (which carries e.g. the LoRaWAN modem lines) stays free; without it, it runs on the
+ * system work queue to save RAM.
  */
+#if defined(CONFIG_CTR_POWER_SYSTEM_WORK_Q)
+static K_THREAD_STACK_DEFINE(m_system_work_q_stack, CONFIG_CTR_POWER_SYSTEM_WORK_Q_STACK_SIZE);
+static struct k_work_q m_system_work_q;
+static bool m_system_work_q_started;
+#endif
 static void sample_work_handler(struct k_work *work)
 {
 	int ret;
@@ -312,7 +327,16 @@ static void system_timer_handler(struct k_timer *timer)
 {
 	int ret;
 
+#if defined(CONFIG_CTR_POWER_SYSTEM_WORK_Q)
+	/* Before ctr_power_init() starts the queue (a sample requested that early) */
+	if (!m_system_work_q_started) {
+		ret = k_work_submit(&m_system_work);
+	} else {
+		ret = k_work_submit_to_queue(&m_system_work_q, &m_system_work);
+	}
+#else
 	ret = k_work_submit(&m_system_work);
+#endif
 	if (ret < 0) {
 		LOG_ERR("Call `k_work_submit` failed: %d", ret);
 	}
@@ -550,6 +574,16 @@ int ctr_power_init(ctr_power_event_cb cb, void *user_data)
 	m_event_cb = cb;
 	m_event_cb_user_data = user_data;
 
+#if defined(CONFIG_CTR_POWER_SYSTEM_WORK_Q)
+	if (!m_system_work_q_started) {
+		k_work_queue_start(&m_system_work_q, m_system_work_q_stack,
+				   K_THREAD_STACK_SIZEOF(m_system_work_q_stack),
+				   CONFIG_CTR_POWER_SYSTEM_WORK_Q_PRIORITY, NULL);
+		k_thread_name_set(&m_system_work_q.thread, "ctr_power");
+		m_system_work_q_started = true;
+	}
+#endif
+
 	detect_source();
 
 	LOG_INF("Source: %s", source_name(m_data.source));
@@ -566,7 +600,12 @@ int ctr_power_init(ctr_power_event_cb cb, void *user_data)
 	 * The system measurement is expensive and changes slowly, so it runs on a fixed
 	 * long interval; this matches what the applications did before.
 	 */
-	k_timer_start(&m_system_timer, K_SECONDS(60), K_HOURS(12));
+	k_ticks_t remaining = k_timer_remaining_ticks(&m_system_timer);
+
+	/* Keep a sample already requested sooner (ctr_power_sample_system()) */
+	if (remaining == 0 || remaining > k_ms_to_ticks_ceil64(60 * MSEC_PER_SEC)) {
+		k_timer_start(&m_system_timer, K_SECONDS(60), K_HOURS(12));
+	}
 
 	return 0;
 }
@@ -578,6 +617,32 @@ enum ctr_power_source ctr_power_get_source(void)
 	k_mutex_unlock(&m_lock);
 
 	return source;
+}
+
+int ctr_power_sample_system(k_timeout_t delay)
+{
+	/* The 12-hour period continues from this sample */
+	k_timer_start(&m_system_timer, delay, K_HOURS(12));
+
+	return 0;
+}
+
+int ctr_power_get_system_voltage(float *voltage_rest, int64_t *sample_ms)
+{
+	int ret = 0;
+
+	k_mutex_lock(&m_lock, K_FOREVER);
+
+	if (m_system_sample_ms < 0 || isnan(m_data.system_voltage_rest)) {
+		ret = -ENODATA;
+	} else {
+		*voltage_rest = m_data.system_voltage_rest;
+		*sample_ms = m_system_sample_ms;
+	}
+
+	k_mutex_unlock(&m_lock);
+
+	return ret;
 }
 
 struct ctr_power_data *ctr_power_data_lock(void)

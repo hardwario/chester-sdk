@@ -37,6 +37,24 @@ config CTR_POWER_CBOR
 	depends on ZCBOR
 	default y if CTR_CLOUD
 
+config CTR_POWER_SYSTEM_WORK_Q
+	bool "Measure the battery on a dedicated work queue"
+	default y if CTR_LRW
+	help
+	  The battery test blocks for about 10 s. On the system work queue it also blocks the
+	  LoRaWAN modem lines (ctr_lrw_if), so modem commands time out meanwhile. A dedicated
+	  queue costs CTR_POWER_SYSTEM_WORK_Q_STACK_SIZE bytes of RAM.
+
+config CTR_POWER_SYSTEM_WORK_Q_STACK_SIZE
+	int "Stack size of the battery measurement work queue"
+	default 1536
+	depends on CTR_POWER_SYSTEM_WORK_Q
+
+config CTR_POWER_SYSTEM_WORK_Q_PRIORITY
+	int "Priority of the battery measurement work queue"
+	default 10
+	depends on CTR_POWER_SYSTEM_WORK_Q
+
 config CTR_POWER_LRW
 	bool "CTR_POWER_LRW"
 	depends on CTR_BUF

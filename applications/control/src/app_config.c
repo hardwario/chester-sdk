@@ -81,6 +81,13 @@ const struct ctr_config_item items[] = {
 	CTR_CONFIG_ITEM_INT("w1-therm-interval-aggreg", m_config_interim.w1_therm_interval_aggreg, 1, 86400, "Get/Set ds18b20 aggreg interval in seconds .", 300),
 #endif /* defined(FEATURE_SUBSYSTEM_DS18B20) */
 
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	CTR_CONFIG_ITEM_ENUM("lrw-report", m_config_interim.lrw_report, ((const char*[]){"regular", "status"}), "Get/Set LoRaWAN report: the regular report, or the status as heartbeat (interval-report) and on input change, boot and power events", APP_CONFIG_LRW_REPORT_REGULAR),
+	CTR_CONFIG_ITEM_INT("failsafe-timeout", m_config_interim.failsafe_timeout, 0, 604800, "Get/Set fail-safe timeout in seconds without an accepted output command (0 = off).", 0),
+	CTR_CONFIG_ITEM_INT("failsafe-mask", m_config_interim.failsafe_mask, 0, 15, "Get/Set outputs the fail-safe sets (bit 0 = output 1).", 15),
+	CTR_CONFIG_ITEM_INT("failsafe-states", m_config_interim.failsafe_states, 0, 15, "Get/Set states the fail-safe gives the outputs in failsafe-mask (bit 0 = output 1).", 0),
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
+
 	CTR_CONFIG_ITEM_ENUM("mode", m_config_interim.mode, ((const char*[]){"none", "lte", "lrw"}), "Set communication mode", APP_CONFIG_MODE_NONE),
 
 	/* ### Preserved code "config" (begin) */

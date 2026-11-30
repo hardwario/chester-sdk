@@ -63,6 +63,15 @@ enum app_config_input_type {
 
 #endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
 
+#if defined(FEATURE_SUBSYSTEM_LRW)
+
+enum app_config_lrw_report {
+	APP_CONFIG_LRW_REPORT_REGULAR = 0,
+	APP_CONFIG_LRW_REPORT_STATUS = 1,
+};
+
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
+
 struct app_config {
 	int interval_report;
 	int interval_poll;
@@ -99,6 +108,13 @@ struct app_config {
 	int w1_therm_interval_sample;
 	int w1_therm_interval_aggreg;
 #endif /* defined(FEATURE_SUBSYSTEM_DS18B20) */
+
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	enum app_config_lrw_report lrw_report;
+	int failsafe_timeout;
+	int failsafe_mask;
+	int failsafe_states;
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
 	enum app_config_mode mode;
 

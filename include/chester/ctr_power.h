@@ -73,6 +73,24 @@ int ctr_power_init(ctr_power_event_cb cb, void *user_data);
  */
 enum ctr_power_source ctr_power_get_source(void);
 
+/**
+ * @brief Measure the system (battery) voltage after `delay`, e.g. once the external line is
+ * lost and the system runs from its cells. The 12-hour period continues from that sample.
+ * The measurement takes about 10 s and loads the cells meanwhile. It runs on the system work
+ * queue, or on its own one with CONFIG_CTR_POWER_SYSTEM_WORK_Q (default with CTR_LRW).
+ */
+int ctr_power_sample_system(k_timeout_t delay);
+
+/**
+ * @brief Get the last system (battery) voltage measured at rest.
+ * Sampled 60 s after init, every 12 hours, and on ctr_power_sample_system().
+ * @param[out] voltage_rest Voltage in volts.
+ * @param[out] sample_ms Uptime when that measurement started (k_uptime_get()), to tell whether
+ * it was taken after an event.
+ * @retval -ENODATA No successful sample yet.
+ */
+int ctr_power_get_system_voltage(float *voltage_rest, int64_t *sample_ms);
+
 #if defined(CONFIG_CTR_POWER_CBOR)
 
 /**

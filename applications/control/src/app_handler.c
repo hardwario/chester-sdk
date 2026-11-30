@@ -10,6 +10,8 @@
 #include "app_data.h"
 #include "app_handler.h"
 #include "app_init.h"
+#include "app_lrw_cmd.h"
+#include "app_output.h"
 #include "app_work.h"
 #include "feature.h"
 
@@ -166,6 +168,19 @@ void app_handler_edge_trigger_callback(struct ctr_edge *edge, enum ctr_edge_even
 
 	app_data_lock();
 
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	/* Before the event buffer: a full buffer must not hold back the status */
+	for (int i = 0; i < 4; i++) {
+		if (g_app_data.trigger[i] == trigger) {
+			app_lrw_cmd_input_changed(i);
+			break;
+		}
+	}
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
+
+	/* The state is kept current even when the event buffer is full */
+	trigger->trigger_active = edge_event == CTR_EDGE_EVENT_ACTIVE;
+
 	if (trigger->event_count < APP_DATA_MAX_TRIGGER_EVENTS) {
 		struct app_data_trigger_event *event = &trigger->events[trigger->event_count];
 
@@ -186,15 +201,21 @@ void app_handler_edge_trigger_callback(struct ctr_edge *edge, enum ctr_edge_even
 		return;
 	}
 
-	trigger->trigger_active = edge_event == CTR_EDGE_EVENT_ACTIVE;
-
 	LOG_INF("Input: %d, 0x%08x", (int)trigger->trigger_active, (uint32_t)trigger);
 
-	if (g_app_config.trigger_report_active && edge_event == CTR_EDGE_EVENT_ACTIVE) {
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	/* In status mode the input-change status is the report */
+	bool report = !app_lrw_cmd_status_mode();
+#else
+	bool report = true;
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
+
+	if (report && g_app_config.trigger_report_active && edge_event == CTR_EDGE_EVENT_ACTIVE) {
 		send_with_rate_limit();
 	}
 
-	if (g_app_config.trigger_report_inactive && edge_event == CTR_EDGE_EVENT_INACTIVE) {
+	if (report && g_app_config.trigger_report_inactive &&
+	    edge_event == CTR_EDGE_EVENT_INACTIVE) {
 		send_with_rate_limit();
 	}
 
@@ -229,6 +250,16 @@ void app_handler_power_event(const struct ctr_power_event *event, void *user_dat
 {
 	LOG_INF("Power line: %d", (int)event->line);
 
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	/* app_lrw_cmd handles the CHESTER-X4 line itself (Class A/C, outputs); in status mode its
+	 * power status replaces the regular report */
+	if (app_lrw_cmd_status_mode() && ctr_power_get_source() == CTR_POWER_SOURCE_CTR_X4_B &&
+	    (event->line == CTR_POWER_LINE_CONNECTED ||
+	     event->line == CTR_POWER_LINE_DISCONNECTED)) {
+		return;
+	}
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
+
 	/*
 	 * `ctr_power` already filters on `report-connected`/`report-disconnected` before
 	 * invoking this callback, so no further gating is needed here.
@@ -253,6 +284,7 @@ void app_handler_lrw(enum ctr_lrw_event event, union ctr_lrw_event_data *data, v
 		break;
 	case CTR_LRW_EVENT_START_OK:
 		LOG_INF("Event `CTR_LRW_EVENT_START_OK`");
+		app_lrw_cmd_started();
 		ret = ctr_lrw_join(NULL);
 		if (ret) {
 			LOG_ERR("Call `ctr_lrw_join` failed: %d", ret);
@@ -263,6 +295,7 @@ void app_handler_lrw(enum ctr_lrw_event event, union ctr_lrw_event_data *data, v
 		break;
 	case CTR_LRW_EVENT_JOIN_OK:
 		LOG_INF("Event `CTR_LRW_EVENT_JOIN_OK`");
+		app_lrw_cmd_joined();
 		break;
 	case CTR_LRW_EVENT_JOIN_ERR:
 		LOG_INF("Event `CTR_LRW_EVENT_JOIN_ERR`");
@@ -272,6 +305,10 @@ void app_handler_lrw(enum ctr_lrw_event event, union ctr_lrw_event_data *data, v
 		break;
 	case CTR_LRW_EVENT_SEND_ERR:
 		LOG_INF("Event `CTR_LRW_EVENT_SEND_ERR`");
+		break;
+	case CTR_LRW_EVENT_RECV:
+		LOG_INF("Event `CTR_LRW_EVENT_RECV`");
+		app_lrw_cmd_recv(data->recv.port, data->recv.buf, data->recv.len);
 		break;
 	default:
 		LOG_WRN("Unknown event: %d", event);
@@ -289,85 +326,21 @@ static void app_load_timer_handler(struct k_timer *timer)
 
 K_TIMER_DEFINE(app_load_timer, app_load_timer_handler, NULL);
 
-#if defined(FEATURE_HARDWARE_CHESTER_X4_B)
-static void enable_x4_outputs(void)
+static void enable_outputs(void)
 {
 	int ret;
 
-	static const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ctr_x4_b));
-
-	if (!device_is_ready(dev)) {
-		LOG_ERR("Device not ready");
+	/* Without an output module there is nothing to switch */
+	if (!app_output_is_available()) {
 		return;
 	}
 
-	ret = ctr_x4_set_output(dev, CTR_X4_OUTPUT_1, true);
+	/* Through app_output, so the output state it keeps for the status uplink stays right */
+	ret = app_output_set(APP_OUTPUT_MASK, APP_OUTPUT_MASK);
 	if (ret) {
-		LOG_ERR("Call `ctr_x4_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x4_set_output(dev, CTR_X4_OUTPUT_2, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x4_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x4_set_output(dev, CTR_X4_OUTPUT_3, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x4_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x4_set_output(dev, CTR_X4_OUTPUT_4, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x4_set_output` failed: %d", ret);
-		return;
+		LOG_ERR("Call `app_output_set` failed: %d", ret);
 	}
 }
-#endif /* defined(FEATURE_HARDWARE_CHESTER_X4_B) */
-
-#if defined(FEATURE_HARDWARE_CHESTER_X9_A) || defined(FEATURE_HARDWARE_CHESTER_X9_B)
-static void enable_x9_outputs(void)
-{
-	int ret;
-
-#if defined(FEATURE_HARDWARE_CHESTER_X9_A)
-	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ctr_x9_a));
-#elif defined(FEATURE_HARDWARE_CHESTER_X9_B)
-	const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(ctr_x9_b));
-#endif /* defined(FEATURE_HARDWARE_CHESTER_X9_A) */
-
-	if (!device_is_ready(dev)) {
-		LOG_ERR("Device not ready");
-		return;
-	}
-
-	ret = ctr_x9_set_output(dev, CTR_X9_OUTPUT_1, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x9_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x9_set_output(dev, CTR_X9_OUTPUT_2, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x9_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x9_set_output(dev, CTR_X9_OUTPUT_3, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x9_set_output` failed: %d", ret);
-		return;
-	}
-
-	ret = ctr_x9_set_output(dev, CTR_X9_OUTPUT_4, true);
-	if (ret) {
-		LOG_ERR("Call `ctr_x9_set_output` failed: %d", ret);
-		return;
-	}
-}
-#endif /* defined(FEATURE_HARDWARE_CHESTER_X9_A) || defined(FEATURE_HARDWARE_CHESTER_X9_B) */
 
 void app_handler_ctr_button(enum ctr_button_channel chan, enum ctr_button_event ev, int val,
 			    void *user_data)
@@ -420,14 +393,7 @@ void app_handler_ctr_button(enum ctr_button_channel chan, enum ctr_button_event 
 			k_timer_start(&app_load_timer, K_MINUTES(2), K_FOREVER);
 			break;
 		case 6:
-#if defined(FEATURE_HARDWARE_CHESTER_X4_B)
-			enable_x4_outputs();
-#endif /* defined(FEATURE_HARDWARE_CHESTER_X4_B) */
-
-#if defined(FEATURE_HARDWARE_CHESTER_X9_A) || defined(FEATURE_HARDWARE_CHESTER_X9_B)
-			enable_x9_outputs();
-#endif /* defined(FEATURE_HARDWARE_CHESTER_X9_A) || defined(FEATURE_HARDWARE_CHESTER_X9_B) */
-
+			enable_outputs();
 			break;
 		}
 	}

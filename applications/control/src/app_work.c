@@ -7,6 +7,7 @@
 #include "app_config.h"
 #include "app_data.h"
 #include "app_init.h"
+#include "app_lrw_cmd.h"
 #include "app_sensor_drv.h"
 #include "app_send.h"
 #include "app_sensor.h"
@@ -46,10 +47,29 @@ static void send_work_handler(struct k_work *work)
 
 	k_work_schedule_for_queue(&m_work_q, (struct k_work_delayable *)work, K_MSEC(duration));
 
+#if defined(FEATURE_SUBSYSTEM_LRW)
+	static bool first_run = true;
+
+	if (app_lrw_cmd_status_mode()) {
+		/* The status is the report; the boot status follows the join instead of this first
+		 * run, which would come before it */
+		if (!first_run) {
+			app_lrw_cmd_heartbeat();
+		}
+	} else {
+		ret = app_send();
+		if (ret) {
+			LOG_ERR("Call `app_send` failed: %d", ret);
+		}
+	}
+
+	first_run = false;
+#else
 	ret = app_send();
 	if (ret) {
 		LOG_ERR("Call `app_send` failed: %d", ret);
 	}
+#endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
 #if defined(FEATURE_HARDWARE_CHESTER_X0_A)
 	app_sensor_trigger_clear();

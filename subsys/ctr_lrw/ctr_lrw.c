@@ -43,6 +43,9 @@ LOG_MODULE_REGISTER(ctr_lrw, CONFIG_CTR_LRW_LOG_LEVEL);
 #define SEND_TIMEOUT         K_SECONDS(120)
 #define SEND_RETRY_COUNT     3
 #define SEND_RETRY_DELAY     K_SECONDS(30)
+#define SEND_BUSY_MAX_MSGS   5
+#define CLASS_RETRY_COUNT    8
+#define CLASS_RETRY_DELAY    K_SECONDS(2)
 #define REQ_INTRA_DELAY_MSEC 8000
 
 #define CMD_MSGQ_MAX_ITEMS  16
@@ -51,6 +54,7 @@ LOG_MODULE_REGISTER(ctr_lrw, CONFIG_CTR_LRW_LOG_LEVEL);
 enum cmd_msgq_req {
 	CMD_MSGQ_REQ_START = 0,
 	CMD_MSGQ_REQ_JOIN = 1,
+	CMD_MSGQ_REQ_CLASS = 2,
 };
 
 struct cmd_msgq_item {
@@ -62,6 +66,7 @@ struct send_msgq_data {
 	int64_t ttl;
 	bool confirmed;
 	int port;
+	size_t short_len;
 	void *buf;
 	size_t len;
 };
@@ -191,8 +196,68 @@ K_MSGQ_DEFINE(m_send_msgq, sizeof(struct send_msgq_item), SEND_MSGQ_MAX_ITEMS, 4
 
 static ctr_lrw_event_cb m_callback;
 static void *m_param;
+
+/* Serializes the event callback: CTR_LRW_EVENT_RECV comes from the system work queue, the
+ * other events from the dispatcher thread, and the application sees them one at a time */
+static K_MUTEX_DEFINE(m_callback_mut);
 static atomic_t m_corr_id;
 static int64_t m_last_req;
+
+/* Set once the modem is set up in Class C, or switched to it (ctr_lrw_set_class). A Class C
+ * downlink (+RECV) can arrive at any time and the modem does not keep it, so from then on the
+ * UART receiver stays on instead of being switched off after each operation. Cleared when the
+ * modem is booted again or switched to Class A. Only touched from the dispatcher thread. */
+static bool m_rx_always_on;
+
+/* The class asked for with ctr_lrw_set_class(), -1 for the configured one. Set from any thread,
+ * read by the dispatcher (setup, class requests). */
+static atomic_t m_class_req = ATOMIC_INIT(-1);
+
+/* Messages in a row the modem refused as busy (-7) or without a channel (-19). After
+ * SEND_BUSY_MAX_MSGS of them the modem is rebooted after all: a LoRaMac stuck in busy, or with
+ * no channel left for the data rate, does not recover on its own. Duty-cycle refusals don't
+ * count (they pass with time, and a reboot and rejoin would only cost more airtime), nor do
+ * too-long ones. A send that ends any other way, or a modem boot, resets it. Only touched
+ * from the dispatcher thread. */
+static int m_send_busy_msgs;
+
+static enum class get_class(void)
+{
+	atomic_val_t lrw_class = atomic_get(&m_class_req);
+
+	return lrw_class < 0 ? m_config.class : (enum class)lrw_class;
+}
+
+static void notify(enum ctr_lrw_event event, union ctr_lrw_event_data *data)
+{
+	if (m_callback == NULL) {
+		return;
+	}
+
+	k_mutex_lock(&m_callback_mut, K_FOREVER);
+	m_callback(event, data, m_param);
+	k_mutex_unlock(&m_callback_mut);
+}
+
+/* Ends an operation's use of the modem UART: switches the receiver off, unless it has to
+ * stay on for Class C downlinks. */
+static int talk_release(void)
+{
+	if (m_rx_always_on) {
+		return 0;
+	}
+
+	return ctr_lrw_talk_disable();
+}
+
+static void talk_recv_handler(int port, const void *buf, size_t len)
+{
+	union ctr_lrw_event_data data = {0};
+	data.recv.port = port;
+	data.recv.buf = buf;
+	data.recv.len = len;
+	notify(CTR_LRW_EVENT_RECV, &data);
+}
 
 static void talk_handler(enum ctr_lrw_talk_event event)
 {
@@ -260,6 +325,10 @@ static int boot(int retries, k_timeout_t delay)
 
 	LOG_INF("Operation BOOT started");
 
+	/* The modem is reset below; setup decides again whether the receiver stays on */
+	m_rx_always_on = false;
+	m_send_busy_msgs = 0;
+
 	while (retries-- > 0) {
 		ret = ctr_lrw_talk_enable();
 
@@ -303,9 +372,37 @@ static int boot(int retries, k_timeout_t delay)
 	return -ENOLINK;
 }
 
+static int send_chmask(void)
+{
+	char chmask[sizeof(m_config.chmask)];
+
+	strcpy(chmask, m_config.chmask);
+
+	size_t len = strlen(chmask);
+
+	for (size_t i = 0; i < len; i++) {
+		chmask[i] = toupper(chmask[i]);
+	}
+
+	return ctr_lrw_talk_at_chmask(chmask);
+}
+
 static int setup_once(void)
 {
 	int ret;
+
+	/* The band goes first: a band change reboots the modem (the wait is in
+	 * ctr_lrw_talk_at_band), and the modem does not store the data format, so any
+	 * reboot sets it back to binary (Murata modem firmware 1.1.06: AT+DFORMAT? reads 0
+	 * after AT+BAND=<other band>). In binary the hex payloads of +RECV and of the
+	 * AT+UTX/AT+PUTX family are misread. Nothing that can reboot the modem may follow
+	 * AT+DFORMAT. */
+	ret = ctr_lrw_talk_at_band((uint8_t)m_config.band);
+
+	if (ret < 0) {
+		LOG_ERR("Call `ctr_lrw_talk_at_band` failed: %d", ret);
+		return ret;
+	}
 
 	ret = ctr_lrw_talk_at_dformat(1);
 
@@ -314,33 +411,16 @@ static int setup_once(void)
 		return ret;
 	}
 
-	ret = ctr_lrw_talk_at_band((uint8_t)m_config.band);
-
-	if (ret < 0) {
-		LOG_ERR("Call `ctr_lrw_talk_at_band` failed: %d", ret);
-		return ret;
-	}
-
 	if (strlen(m_config.chmask)) {
-		char chmask[sizeof(m_config.chmask)];
-
-		strcpy(chmask, m_config.chmask);
-
-		size_t len = strlen(chmask);
-
-		for (size_t i = 0; i < len; i++) {
-			chmask[i] = toupper(chmask[i]);
-		}
-
-		ret = ctr_lrw_talk_at_chmask(chmask);
+		ret = send_chmask();
 
 		if (ret < 0) {
-			LOG_ERR("Call `ctr_lrw_talk_at_chmask` failed: %d", ret);
+			LOG_ERR("Call `send_chmask` failed: %d", ret);
 			return ret;
 		}
 	}
 
-	ret = ctr_lrw_talk_at_class((uint8_t)m_config.class);
+	ret = ctr_lrw_talk_at_class((uint8_t)get_class());
 
 	if (ret < 0) {
 		LOG_ERR("Call `ctr_lrw_talk_at_class` failed: %d", ret);
@@ -458,10 +538,12 @@ static int setup(int retries, k_timeout_t delay)
 		ret = setup_once();
 
 		if (ret == 0) {
-			ret = ctr_lrw_talk_disable();
+			m_rx_always_on = get_class() == CLASS_C;
+
+			ret = talk_release();
 
 			if (ret < 0) {
-				LOG_ERR("Call `ctr_lrw_talk_disable` failed: %d", ret);
+				LOG_ERR("Call `talk_release` failed: %d", ret);
 				return ret;
 			}
 
@@ -498,7 +580,15 @@ static int join_once(void)
 
 	ret = ctr_lrw_talk_at_join();
 
-	if (ret < 0) {
+	/* MAC busy: usually the modem is still running an earlier join (it repeats the join
+	 * request on its own), and its result comes as +EVENT just like for a new one, so wait
+	 * for it. LoRaMac also says busy while a delayed uplink is pending; then no +EVENT
+	 * comes and the wait ends after JOIN_TIMEOUT. A duty-cycle refusal shares -EBUSY but
+	 * starts nothing: that one fails here and join() retries after its delay. */
+	if (ret == -EBUSY && ctr_lrw_talk_get_modem_err() == CTR_LRW_TALK_MODEM_ERR_BUSY) {
+		LOG_WRN("Modem still joining, waiting for its result");
+
+	} else if (ret < 0) {
 		LOG_ERR("Call `ctr_lrw_talk_at_join` failed: %d", ret);
 		return ret;
 	}
@@ -547,11 +637,38 @@ static int join(int retries, k_timeout_t delay)
 
 		ret = join_once();
 
+		/* The join resets the channel mask: Murata modem firmware 1.1.06 turns all 72
+		 * US915/AU915 channels on again (AT+CHMASK? read before and after AT+JOIN), so a
+		 * gateway listening on one sub-band hears only part of the uplinks. Give it again,
+		 * in the same order as setup (mask, then data rate). The configured mask is meant
+		 * to match the network's sub-band. */
+		if (ret == 0 && strlen(m_config.chmask)) {
+			/* A failure here does not undo the join; the modem keeps all channels on
+			 * then */
+			int err_chmask = send_chmask();
+
+			if (err_chmask < 0) {
+				LOG_WRN("Call `send_chmask` failed: %d", err_chmask);
+			}
+		}
+
+		/* The join also sets the data rate back to the join data rate, so the fixed data
+		 * rate that setup gave the modem is lost. Give it again. */
+		if (ret == 0 && !m_config.adr) {
+			/* A failure here does not undo the join either; the modem keeps the join
+			 * data rate then */
+			int err_dr = ctr_lrw_talk_at_dr(m_config.datarate);
+
+			if (err_dr < 0) {
+				LOG_WRN("Call `ctr_lrw_talk_at_dr` failed: %d", err_dr);
+			}
+		}
+
 		if (ret == 0) {
-			ret = ctr_lrw_talk_disable();
+			ret = talk_release();
 
 			if (ret < 0) {
-				LOG_ERR("Call `ctr_lrw_talk_disable` failed: %d", ret);
+				LOG_ERR("Call `talk_release` failed: %d", ret);
 				return ret;
 			}
 
@@ -563,10 +680,10 @@ static int join(int retries, k_timeout_t delay)
 			LOG_WRN("Call `join_once` failed: %d", ret);
 		}
 
-		ret = ctr_lrw_talk_disable();
+		ret = talk_release();
 
 		if (ret < 0) {
-			LOG_ERR("Call `ctr_lrw_talk_disable` failed: %d", ret);
+			LOG_ERR("Call `talk_release` failed: %d", ret);
 			return ret;
 		}
 
@@ -584,8 +701,25 @@ static int send_once(const struct send_msgq_data *data)
 {
 	int ret;
 
+	size_t len = data->len;
+
+	/* A payload with an optional tail asks for the space first: with the dwell limit and MAC
+	 * answers pending it can be less than the data rate allows. A modem firmware without
+	 * AT+MSIZE gets the whole payload, as do all other sends (a refusal is retried). */
+	if (data->short_len != 0 && data->short_len < len) {
+		int msize;
+
+		ret = ctr_lrw_talk_at_msize(&msize);
+
+		if (ret == 0 && len > (size_t)msize) {
+			LOG_INF("Payload %zu B does not fit (%d B): sending the first %zu B", len,
+				msize, data->short_len);
+			len = data->short_len;
+		}
+	}
+
 	if (!data->confirmed && data->port < 0) {
-		ret = ctr_lrw_talk_at_utx(data->buf, data->len);
+		ret = ctr_lrw_talk_at_utx(data->buf, len);
 
 		if (ret < 0) {
 			LOG_ERR("Call `ctr_lrw_talk_at_utx` failed: %d", ret);
@@ -595,17 +729,20 @@ static int send_once(const struct send_msgq_data *data)
 		k_poll_signal_raise(&m_send_sig, 0);
 
 	} else if (data->confirmed && data->port < 0) {
-		ret = ctr_lrw_talk_at_ctx(data->buf, data->len);
+		/* Reset before the command: when the receive work runs late (system work queue
+		 * busy), +OK and +ACK are handled back to back, and a reset after +OK would drop
+		 * the ACK and wait out SEND_TIMEOUT */
+		k_poll_signal_reset(&m_send_sig);
+
+		ret = ctr_lrw_talk_at_ctx(data->buf, len);
 
 		if (ret < 0) {
 			LOG_ERR("Call `ctr_lrw_talk_at_ctx` failed: %d", ret);
 			return ret;
 		}
 
-		k_poll_signal_reset(&m_send_sig);
-
 	} else if (!data->confirmed && data->port >= 0) {
-		ret = ctr_lrw_talk_at_putx(data->port, data->buf, data->len);
+		ret = ctr_lrw_talk_at_putx(data->port, data->buf, len);
 
 		if (ret < 0) {
 			LOG_ERR("Call `ctr_lrw_talk_at_putx` failed: %d", ret);
@@ -615,14 +752,15 @@ static int send_once(const struct send_msgq_data *data)
 		k_poll_signal_raise(&m_send_sig, 0);
 
 	} else {
-		ret = ctr_lrw_talk_at_pctx(data->port, data->buf, data->len);
+		/* Reset before the command, see above */
+		k_poll_signal_reset(&m_send_sig);
+
+		ret = ctr_lrw_talk_at_pctx(data->port, data->buf, len);
 
 		if (ret < 0) {
 			LOG_ERR("Call `ctr_lrw_talk_at_pctx` failed: %d", ret);
 			return ret;
 		}
-
-		k_poll_signal_reset(&m_send_sig);
 	}
 
 	struct k_poll_event events[] = {
@@ -660,6 +798,7 @@ static int send(int retries, k_timeout_t delay, const struct send_msgq_data *dat
 {
 	int ret;
 	int err = 0;
+	bool too_long_retried = false;
 
 	LOG_INF("Operation SEND started");
 
@@ -675,12 +814,14 @@ static int send(int retries, k_timeout_t delay, const struct send_msgq_data *dat
 		err = ret;
 
 		if (ret == 0) {
-			ret = ctr_lrw_talk_disable();
+			ret = talk_release();
 
 			if (ret < 0) {
-				LOG_ERR("Call `ctr_lrw_talk_disable` failed: %d", ret);
+				LOG_ERR("Call `talk_release` failed: %d", ret);
 				return ret;
 			}
+
+			m_send_busy_msgs = 0;
 
 			LOG_INF("Operation SEND succeeded");
 			return 0;
@@ -690,11 +831,30 @@ static int send(int retries, k_timeout_t delay, const struct send_msgq_data *dat
 			LOG_WRN("Call `send_once` failed: %d", ret);
 		}
 
-		ret = ctr_lrw_talk_disable();
+		ret = talk_release();
 
 		if (ret < 0) {
-			LOG_ERR("Call `ctr_lrw_talk_disable` failed: %d", ret);
+			LOG_ERR("Call `talk_release` failed: %d", ret);
 			return ret;
+		}
+
+		/* Not joined: a retry cannot change that, go to the reboot (and rejoin) at once.
+		 * Other errors (an unknown +ERR code, no answer, the interface off) are retried as
+		 * before; only when all retries fail does the error state reboot the modem. */
+		if (err == -ENOTCONN) {
+			break;
+		}
+
+		/* Too long: the modem has just sent its pending MAC answers in an empty frame, so
+		 * one retry can fit. Refused again, the frame is too long for the data rate (or
+		 * MAC answers that only a downlink clears still take the room), and more retries
+		 * would only send more empty frames. */
+		if (err == -EMSGSIZE) {
+			if (too_long_retried) {
+				break;
+			}
+
+			too_long_retried = true;
 		}
 
 		if (retries > 0) {
@@ -704,6 +864,34 @@ static int send(int retries, k_timeout_t delay, const struct send_msgq_data *dat
 	}
 
 	LOG_WRN("Operation SEND failed");
+
+	/* The modem refused the frame for a reason that usually passes on its own (duty cycle,
+	 * busy) or that a reboot cannot fix (frame too long for the data rate). The send then
+	 * fails without the error state, which would reboot the modem and rejoin and, in Class
+	 * C, miss downlinks meanwhile. Positive on purpose, like the other soft failures of the
+	 * send path. A busy or no-channel refusal that goes on for SEND_BUSY_MAX_MSGS messages
+	 * gets the reboot after all. */
+	if (err == -EBUSY && ctr_lrw_talk_get_modem_err() == CTR_LRW_TALK_MODEM_ERR_DUTYCYCLE) {
+		return EBUSY;
+	}
+
+	if (err == -EBUSY && ++m_send_busy_msgs < SEND_BUSY_MAX_MSGS) {
+		return EBUSY;
+	}
+
+	if (err == -EBUSY) {
+		LOG_ERR("Modem busy or without a channel for %d messages in a row",
+			m_send_busy_msgs);
+		m_send_busy_msgs = 0;
+		return err;
+	}
+
+	if (err == -EMSGSIZE) {
+		return EMSGSIZE;
+	}
+
+	m_send_busy_msgs = 0;
+
 	return err;
 }
 
@@ -769,9 +957,7 @@ static int process_req_start(const struct cmd_msgq_item *item)
 
 		data.start_err.corr_id = item->corr_id;
 
-		if (m_callback != NULL) {
-			m_callback(CTR_LRW_EVENT_START_ERR, &data, m_param);
-		}
+		notify(CTR_LRW_EVENT_START_ERR, &data);
 
 		return ret;
 	}
@@ -780,9 +966,7 @@ static int process_req_start(const struct cmd_msgq_item *item)
 
 	data.start_ok.corr_id = item->corr_id;
 
-	if (m_callback != NULL) {
-		m_callback(CTR_LRW_EVENT_START_OK, &data, m_param);
-	}
+	notify(CTR_LRW_EVENT_START_OK, &data);
 
 	return 0;
 }
@@ -800,18 +984,70 @@ static int process_req_join(const struct cmd_msgq_item *item)
 
 		data.join_err.corr_id = item->corr_id;
 
-		if (m_callback != NULL) {
-			m_callback(CTR_LRW_EVENT_JOIN_ERR, &data, m_param);
-		}
+		notify(CTR_LRW_EVENT_JOIN_ERR, &data);
 
 		return ret;
 	}
 
 	data.join_ok.corr_id = item->corr_id;
 
-	if (m_callback != NULL) {
-		m_callback(CTR_LRW_EVENT_JOIN_OK, &data, m_param);
+	notify(CTR_LRW_EVENT_JOIN_OK, &data);
+
+	return 0;
+}
+
+static int process_req_class(const struct cmd_msgq_item *item)
+{
+	int ret;
+
+	enum class lrw_class = get_class();
+
+	ret = ctr_lrw_talk_enable();
+
+	if (ret < 0) {
+		LOG_ERR("Call `ctr_lrw_talk_enable` failed: %d", ret);
+		return ret;
 	}
+
+	/* No answer at all usually means the modem lines are not being read for a while (the
+	 * system work queue, which carries them, is blocked). Ask again for a while rather than
+	 * end in a modem reboot and rejoin; a late +OK of an earlier try is dropped as stale
+	 * (see ctr_lrw_talk.c) and the next try gets its own answer. */
+	for (int i = 0;; i++) {
+		ret = ctr_lrw_talk_at_class((uint8_t)lrw_class);
+
+		if (ret != -EAGAIN || i >= CLASS_RETRY_COUNT) {
+			break;
+		}
+
+		LOG_WRN("No answer to AT+CLASS - trying again");
+		k_sleep(CLASS_RETRY_DELAY);
+	}
+
+	if (ret < 0) {
+		LOG_ERR("Call `ctr_lrw_talk_at_class` failed: %d", ret);
+
+		int err = talk_release();
+
+		if (err < 0) {
+			LOG_ERR("Call `talk_release` failed: %d", err);
+		}
+
+		return ret;
+	}
+
+	/* From Class C to A the receiver goes off here, from A to C it stays on from now */
+	m_rx_always_on = lrw_class == CLASS_C;
+
+	ret = talk_release();
+
+	if (ret < 0) {
+		LOG_ERR("Call `talk_release` failed: %d", ret);
+		return ret;
+	}
+
+	LOG_INF("Class %c active (correlation id: %d)", lrw_class == CLASS_C ? 'C' : 'A',
+		item->corr_id);
 
 	return 0;
 }
@@ -842,18 +1078,14 @@ static int process_req_send(const struct send_msgq_item *item)
 
 		data.send_err.corr_id = item->corr_id;
 
-		if (m_callback != NULL) {
-			m_callback(CTR_LRW_EVENT_SEND_ERR, &data, m_param);
-		}
+		notify(CTR_LRW_EVENT_SEND_ERR, &data);
 
 		return ret;
 	}
 
 	data.send_ok.corr_id = item->corr_id;
 
-	if (m_callback != NULL) {
-		m_callback(CTR_LRW_EVENT_SEND_OK, &data, m_param);
-	}
+	notify(CTR_LRW_EVENT_SEND_OK, &data);
 
 	return 0;
 }
@@ -904,9 +1136,7 @@ static void process_cmd_msgq(void)
 
 				k_msgq_purge(&m_cmd_msgq);
 
-				if (m_callback != NULL) {
-					m_callback(CTR_LRW_EVENT_FAILURE, NULL, m_param);
-				}
+				notify(CTR_LRW_EVENT_FAILURE, NULL);
 			}
 		}
 
@@ -926,9 +1156,28 @@ static void process_cmd_msgq(void)
 
 				k_msgq_purge(&m_cmd_msgq);
 
-				if (m_callback != NULL) {
-					m_callback(CTR_LRW_EVENT_FAILURE, NULL, m_param);
-				}
+				notify(CTR_LRW_EVENT_FAILURE, NULL);
+			}
+		}
+
+	} else if (item.req == CMD_MSGQ_REQ_CLASS) {
+		LOG_INF("Dequeued CLASS command (correlation id: %d)", item.corr_id);
+
+		if (m_state != STATE_READY) {
+			/* setup applies it */
+			LOG_INF("Modem not set up - class applied at the next setup");
+
+		} else {
+			ret = process_req_class(&item);
+
+			m_state = ret < 0 ? STATE_ERROR : STATE_READY;
+
+			if (m_state == STATE_ERROR) {
+				LOG_ERR("Error - flushing all control commands from queue");
+
+				k_msgq_purge(&m_cmd_msgq);
+
+				notify(CTR_LRW_EVENT_FAILURE, NULL);
 			}
 		}
 
@@ -965,9 +1214,7 @@ static void process_send_msgq(void)
 
 		k_msgq_purge(&m_cmd_msgq);
 
-		if (m_callback != NULL) {
-			m_callback(CTR_LRW_EVENT_FAILURE, NULL, m_param);
-		}
+		notify(CTR_LRW_EVENT_FAILURE, NULL);
 	}
 
 	m_last_req = k_uptime_get();
@@ -1081,6 +1328,48 @@ int ctr_lrw_join(int *corr_id)
 	return 0;
 }
 
+bool ctr_lrw_is_abp(void)
+{
+	return m_config.mode == MODE_ABP;
+}
+
+enum ctr_lrw_class ctr_lrw_get_class(void)
+{
+	return get_class() == CLASS_C ? CTR_LRW_CLASS_C : CTR_LRW_CLASS_A;
+}
+
+int ctr_lrw_set_class(enum ctr_lrw_class lrw_class)
+{
+	int ret;
+
+	if (lrw_class != CTR_LRW_CLASS_A && lrw_class != CTR_LRW_CLASS_C) {
+		return -EINVAL;
+	}
+
+	atomic_set(&m_class_req, (atomic_val_t)lrw_class);
+
+	if (m_config.test) {
+		LOG_WRN("Test mode activated - class applied at the next setup");
+		return 0;
+	}
+
+	struct cmd_msgq_item item = {
+		.corr_id = (int)atomic_inc(&m_corr_id),
+		.req = CMD_MSGQ_REQ_CLASS,
+	};
+
+	LOG_INF("Enqueing CLASS command (correlation id: %d)", item.corr_id);
+
+	ret = k_msgq_put(&m_cmd_msgq, &item, K_NO_WAIT);
+
+	if (ret < 0) {
+		LOG_ERR("Call `k_msgq_put` failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
 int ctr_lrw_send(const struct ctr_lrw_send_opts *opts, const void *buf, size_t len, int *corr_id)
 {
 	int ret;
@@ -1104,6 +1393,7 @@ int ctr_lrw_send(const struct ctr_lrw_send_opts *opts, const void *buf, size_t l
 		.data = {.ttl = opts->ttl,
 			 .confirmed = opts->confirmed,
 			 .port = opts->port,
+			 .short_len = opts->short_len,
 			 .buf = p,
 			 .len = len},
 	};
@@ -1362,7 +1652,7 @@ static int init(void)
 
 	ctr_config_append_show(SETTINGS_PFX, cmd_config_show);
 
-	ret = ctr_lrw_talk_init(talk_handler);
+	ret = ctr_lrw_talk_init(talk_handler, talk_recv_handler);
 	if (ret) {
 		LOG_ERR("Call `ctr_lrw_talk_init` failed: %d", ret);
 		return ret;

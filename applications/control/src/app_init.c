@@ -9,6 +9,7 @@
 #include "app_data.h"
 #include "app_handler.h"
 #include "app_init.h"
+#include "app_lrw_cmd.h"
 #include "app_sensor_drv.h"
 #include "app_work.h"
 #include "app_x0_map.h"
@@ -727,6 +728,12 @@ int app_init(void)
 
 #if defined(FEATURE_SUBSYSTEM_LRW)
 	if (g_app_config.mode == APP_CONFIG_MODE_LRW) {
+		ret = app_lrw_cmd_init();
+		if (ret) {
+			LOG_ERR("Call `app_lrw_cmd_init` failed: %d", ret);
+			return ret;
+		}
+
 		ret = ctr_lrw_init(app_handler_lrw, NULL);
 		if (ret) {
 			LOG_ERR("Call `ctr_lrw_init` failed: %d", ret);

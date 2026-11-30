@@ -215,6 +215,35 @@ parameters:
   default: 300
   help: 'Get/Set ds18b20 aggreg interval in seconds '
   depends_on: defined(FEATURE_SUBSYSTEM_DS18B20)
+- name: lrw-report
+  type: enum
+  default: regular
+  valueset:
+    - regular
+    - status
+  help: 'Get/Set LoRaWAN report: the regular report, or the status as heartbeat (interval-report) and on input change, boot and power events'
+  depends_on: defined(FEATURE_SUBSYSTEM_LRW)
+- name: failsafe-timeout
+  type: int
+  min: 0
+  max: 604800
+  default: 0
+  help: 'Get/Set fail-safe timeout in seconds without an accepted output command (0 = off)'
+  depends_on: defined(FEATURE_SUBSYSTEM_LRW)
+- name: failsafe-mask
+  type: int
+  min: 0
+  max: 15
+  default: 15
+  help: 'Get/Set outputs the fail-safe sets (bit 0 = output 1)'
+  depends_on: defined(FEATURE_SUBSYSTEM_LRW)
+- name: failsafe-states
+  type: int
+  min: 0
+  max: 15
+  default: 0
+  help: 'Get/Set states the fail-safe gives the outputs in failsafe-mask (bit 0 = output 1)'
+  depends_on: defined(FEATURE_SUBSYSTEM_LRW)
 commands:
 - name: sample
   callback: app_work_sample()
