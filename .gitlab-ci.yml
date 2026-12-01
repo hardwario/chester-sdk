@@ -3,11 +3,44 @@ image: "hardwario/nrf-connect-sdk-build:v3.4.0-1"
 variables:
   CI_DEBUG_TRACE: "false"
 
+# Quick static checks run first, so their result does not wait in the queue behind
+# the long build jobs (the runner has only a few concurrent slots).
+stages:
+  - check
+  - build
+
 .build_template:
   stage: build
+  # A newer push to the same branch cancels this job.
+  interruptible: true
   variables:
     GIT_STRATEGY: none
     WEST_AUTO_CACHE: /shared-cache/west-auto
+    # Persistent compiler cache on the shared runner volume (the container is thrown away).
+    CCACHE_DIR: /shared-cache/ccache
+    CCACHE_BASEDIR: /build
+    CCACHE_MAXSIZE: 20G
+  # Firmware builds run only when something that can affect them changed. The default
+  # branch and tags always build everything.
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH || $CI_COMMIT_TAG
+    - changes:
+        - .gitlab-ci.yml
+        - west.yml
+        - CMakeLists.txt
+        - Kconfig*
+        - applications/**/*
+        - boards/**/*
+        - drivers/**/*
+        - dts/**/*
+        - include/**/*
+        - lib/**/*
+        - samples/**/*
+        - scripts/**/*
+        - snippets/**/*
+        - subsys/**/*
+        - tests/**/*
+        - zephyr/**/*
   before_script:
     - set -euo pipefail
     - mkdir -p /build
@@ -19,6 +52,9 @@ variables:
     # flock: concurrent jobs must not sync the shared mirrors at the same time
     - flock -w 1800 "${WEST_AUTO_CACHE}.lock" west update --auto-cache "${WEST_AUTO_CACHE}"
     - west config build.board chester
+  after_script:
+    # Cache hit statistics (shared by all jobs using the cache)
+    - ccache -s || true
 
 tests:
   extends: .build_template
@@ -57,7 +93,8 @@ applications:
 # A missing dispatch case silently drops that device's telemetry - the compiler and the
 # codec unit tests cannot see it, so it is enforced here. No build needed, just the tree.
 telemetry-completeness:
-  stage: build
+  stage: check
+  interruptible: true
   variables:
     GIT_STRATEGY: clone
   script:
