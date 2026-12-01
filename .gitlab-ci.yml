@@ -99,3 +99,16 @@ telemetry-completeness:
     GIT_STRATEGY: clone
   script:
     - python3 applications/serial/scripts/check_telemetry_completeness.py
+
+# Static guard: every application must be committed in its default variant, i.e. what
+# `west chester-update <app>` (no --variant) generates from project.yaml. Blocking on the
+# default branch; elsewhere only a warning, so test branches with another variant still pass.
+check-variants:
+  stage: build
+  variables:
+    GIT_STRATEGY: clone
+  script:
+    - python3 scripts/check_variants.py
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - allow_failure: true
