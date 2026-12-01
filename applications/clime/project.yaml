@@ -41,7 +41,7 @@ variants:
     - hardware-chester-z
     - subsystem-radon
 project:
-  variant: Clime
+  variant: CHESTER Clime
   company: 2024 HARDWARIO a.s.
   license: "SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause"
   fw_name: CHESTER Clime

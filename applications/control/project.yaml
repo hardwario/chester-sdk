@@ -17,7 +17,7 @@ variants:
     count: 8
   remark: Support for second X0 module in slot B (8 channels)
 project:
-  variant: Control
+  variant: CHESTER Control
   company: 2024 HARDWARIO a.s.
   license: 'SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause'
   fw_name: CHESTER Control

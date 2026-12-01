@@ -138,6 +138,16 @@ class ProjectGenerator:
             log.err(f"No variant found in your project.yaml. Error: {e}")
             sys.exit(1)
 
+    @staticmethod
+    def default_variant(project_data):
+        """Return the declared variant named by project.variant, or None."""
+        wanted = str(project_data.get("project", {}).get("variant") or "").upper()
+        for app_variant in project_data.get("variants") or []:
+            name = app_variant["name"].upper()
+            if wanted in (name, name.replace(" ", "-")):
+                return app_variant["name"]
+        return None
+
     def get_available_variants(self):
         # Setup data
         data = self.yaml_source(self.prj_folder_name, "app", "project.yaml")
@@ -878,6 +888,13 @@ class ProjectGenerator:
 
         # Log
         self.log["Variant"] = f"{data['project']['variant']} (CUSTOM VARIANT)"
+
+        # Without --variant, fall back to project.variant when it names one of
+        # the declared variants, so the default generation reproduces that
+        # variant (features, extras, parameters, fw_bundle) instead of the bare
+        # base project.
+        if variant == None:
+            variant = self.default_variant(data)
 
         # Handle data
         if variant != None:

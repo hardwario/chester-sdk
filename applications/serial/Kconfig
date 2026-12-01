@@ -6,12 +6,22 @@
 
 menu "Application"
 
-# HARDWARE-CHESTER-X12-A
+# HARDWARE-CHESTER-X2-MODBUS-A
+config SHIELD_CTR_X2_MODBUS_A
+	bool "Enable SHIELD_X2_MODBUS_A"
+	default y
+
 config GPIO
 	default y
 
 config I2C
 	default y
+
+config MODBUS
+	default y
+
+config MODBUS_BUFFER_SIZE
+	default 64
 
 config PM_DEVICE
 	default y
@@ -19,7 +29,22 @@ config PM_DEVICE
 config SERIAL
 	default y
 
+config UART_0_INTERRUPT_DRIVEN
+	default n
+
+config UART_ASYNC_API
+	default y
+
+config UART_INTERRUPT_DRIVEN
+	default y
+
+config UART_LINE_CTRL
+	default n
+
 config UART_SC16IS7XX
+	default y
+
+config I2C
 	default y
 # HARDWARE-CHESTER-Z
 config SHIELD_CTR_Z

@@ -5,7 +5,7 @@ variants:
   fw_name: hio-chester-push
   fw_version: v3.0.0
 project:
-  variant: Push
+  variant: CHESTER Push
   company: 2024 HARDWARIO a.s.
   license: 'SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause'
   fw_name: CHESTER Push

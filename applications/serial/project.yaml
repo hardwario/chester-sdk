@@ -15,7 +15,7 @@ variants:
       - hardware-chester-x12-a
     remark: RS-232 (point-to-point, max 1 device)
 project:
-  variant: CHESTER Serial
+  variant: CHESTER Serial RS-485
   company: 2026 HARDWARIO a.s.
   license: "SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause"
   fw_name: CHESTER Serial

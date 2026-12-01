@@ -6,8 +6,8 @@
 
 cmake_minimum_required(VERSION 3.20.0)
 
-set(ENV{FW_BUNDLE} "com.hardwario.chester.app.meteo.m")
-set(ENV{FW_NAME} "CHESTER Meteo M")
+set(ENV{FW_BUNDLE} "com.hardwario.chester.app.meteo")
+set(ENV{FW_NAME} "CHESTER Meteo")
 
 # Derive firmware version from git (see scripts/version.cmake); the fallback is
 # used when git is unavailable at build time.
@@ -16,7 +16,7 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../../scripts/version.cmake)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 
-project(chester-meteo-m)
+project(chester-meteo)
 
 include(${ZEPHYR_CHESTER_MODULE_DIR}/scripts/app_codec.cmake)
 
