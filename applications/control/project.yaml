@@ -137,13 +137,22 @@ parameters:
   depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
 - name: trigger-report-active
   type: bool
-  default: false
+  default: true
   help: 'Get/Set report when trigger is active'
   depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
 - name: trigger-report-inactive
   type: bool
-  default: false
+  default: true
   help: 'Get/Set report when trigger is inactive'
+  depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
+# NOTE: trigger-buffer-threshold's `max` must track CONFIG_APP_TRIGGER_BUFFER_CAP
+# (Kconfig default 32). Bump them together.
+- name: trigger-buffer-threshold
+  type: int
+  min: 1
+  max: 32
+  default: 10
+  help: 'Get/Set pending trigger events that triggers an ad-hoc uplink flush'
   depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
 - name: counter-interval-aggreg
   type: int
@@ -151,6 +160,16 @@ parameters:
   max: 86400
   default: 300
   help: 'Get/Set counter aggregation interval in seconds'
+  depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
+- name: counter-series
+  type: bool
+  default: false
+  help: 'Get/Set sending counter series (interval-report / counter-interval-aggreg values per channel) on LoRaWAN fPort 3'
+  depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
+- name: counter-series-confirmed
+  type: bool
+  default: false
+  help: 'Get/Set sending counter series as confirmed uplinks (a block is consumed only after the network acknowledged it; costs gateway downlink airtime)'
   depends_on: defined(FEATURE_HARDWARE_CHESTER_X0_A)
 - name: counter-duration-active
   type: int

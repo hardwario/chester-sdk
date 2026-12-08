@@ -91,7 +91,10 @@ struct app_config {
 	int trigger_cooldown_time;
 	bool trigger_report_active;
 	bool trigger_report_inactive;
+	int trigger_buffer_threshold;
 	int counter_interval_aggreg;
+	bool counter_series;
+	bool counter_series_confirmed;
 	int counter_duration_active;
 	int counter_duration_inactive;
 	int counter_cooldown_time;

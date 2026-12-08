@@ -127,7 +127,8 @@ void app_sensor_trigger_clear(void)
 
 	for (int i = 0; i < APP_DATA_NUM_CHANNELS; i++) {
 		if (g_app_data.trigger[i]) {
-			g_app_data.trigger[i]->event_count = 0;
+			g_app_data.trigger[i]->head = 0;
+			g_app_data.trigger[i]->count = 0;
 		}
 	}
 
@@ -162,6 +163,20 @@ int app_sensor_counter_aggreg(void)
 				counter->measurement_count++;
 
 				LOG_INF("Measurement count: %d", counter->measurement_count);
+			} else if (g_app_config.counter_series) {
+				/* Series mode keeps unsent windows across reports, so on overflow
+				 * drop the oldest window and keep the series contiguous */
+				app_data_counter_consume_unlocked(counter, 1);
+
+				struct app_data_counter_measurement *measurement =
+					&counter->measurements[counter->measurement_count];
+
+				measurement->delta = counter->value - counter->last_value;
+				measurement->value = counter->value;
+				counter->last_value = counter->value;
+				counter->measurement_count++;
+
+				LOG_WRN("Measurement full; oldest window dropped");
 			} else {
 				LOG_WRN("Measurement full");
 				app_data_unlock();
@@ -181,7 +196,13 @@ void app_sensor_counter_clear(void)
 
 	for (int i = 0; i < APP_DATA_NUM_CHANNELS; i++) {
 		if (g_app_data.counter[i]) {
-			g_app_data.counter[i]->measurement_count = 0;
+			/* In LoRaWAN series mode the windows are consumed by the fPort 3
+			 * series sender only after a successful uplink */
+			bool keep = g_app_config.counter_series &&
+				    g_app_config.mode == APP_CONFIG_MODE_LRW;
+			if (!keep) {
+				g_app_data.counter[i]->measurement_count = 0;
+			}
 			g_app_data.counter[i]->delta = 0;
 		}
 	}

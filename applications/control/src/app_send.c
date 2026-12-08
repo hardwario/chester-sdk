@@ -7,8 +7,12 @@
 #include "app_cbor.h"
 #include "app_codec.h"
 #include "app_config.h"
+#include "app_data.h"
 #include "app_lrw.h"
+#include "app_lrw_series.h"
+#include "app_lrw_trigger.h"
 #include "app_send.h"
+#include "feature.h"
 
 /* CHESTER includes */
 #include <math.h>
@@ -48,6 +52,23 @@ int app_send(void)
 #if defined(FEATURE_SUBSYSTEM_LRW)
 	case APP_CONFIG_MODE_LRW:
 
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		/* Drain trigger events on fPort 3 first — events are priority over
+		 * the periodic summary. Cap at 10 packets per cycle to bound the work. */
+		for (int drained = 0;
+		     drained < 10 && app_data_trigger_pending() > 0; drained++) {
+			if (app_lrw_trigger_send() != 0) {
+				break; /* v1: events were consumed; abort cycle */
+			}
+		}
+
+		/* Completed counter series blocks; a failure keeps them for the next cycle */
+		ret = app_lrw_series_send();
+		if (ret) {
+			LOG_ERR("Call `app_lrw_series_send` failed: %d", ret);
+		}
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
+
 		CTR_BUF_DEFINE_STATIC(lrw_buf, 51);
 		/* Second uplink, used only when the report does not fit one frame. */
 		CTR_BUF_DEFINE_STATIC(lrw_buf_b, 51);
@@ -85,7 +106,21 @@ int app_send(void)
 
 		ZCBOR_STATE_E(zs, 8, ctr_buf_get_mem(&buf), ctr_buf_get_free(&buf), 1);
 
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		/* Snapshot trigger ring counts so we can commit them only on a
+		 * successful ctr_cloud_send. k_mutex is re-entrant — encode
+		 * re-acquires/releases inside the outer lock. */
+		int pre_count[APP_DATA_NUM_CHANNELS];
+		app_data_lock();
+		app_data_trigger_snapshot_unlocked(pre_count);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
+
 		ret = app_cbor_encode(zs);
+
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		app_data_unlock();
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
+
 		if (ret) {
 			LOG_ERR("Call `app_cbor_encode` failed: %d", ret);
 			return ret;
@@ -102,8 +137,13 @@ int app_send(void)
 		ret = ctr_cloud_send(ctr_buf_get_mem(&buf), ctr_buf_get_used(&buf));
 		if (ret) {
 			LOG_ERR("Call `ctr_cloud_send` failed: %d", ret);
+			/* Events stay in the ring; next send re-encodes them. */
 			return ret;
 		}
+
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		app_data_trigger_commit_snapshot(pre_count);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
 
 		break;
 	}

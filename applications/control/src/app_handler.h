@@ -14,6 +14,7 @@
 #include <chester/ctr_lte.h>
 #include <chester/ctr_lrw.h>
 #include <chester/ctr_power.h>
+#include <chester/ctr_rtc.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -41,6 +42,10 @@ void app_handler_report_event(void);
 
 void app_handler_ctr_button(enum ctr_button_channel chan, enum ctr_button_event ev, int val,
 			    void *user_data);
+
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+void app_handler_ctr_rtc_event(enum ctr_rtc_event event, void *user_data);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
 
 #if defined(FEATURE_SUBSYSTEM_LRW)
 void app_handler_lrw(enum ctr_lrw_event event, union ctr_lrw_event_data *data, void *param);

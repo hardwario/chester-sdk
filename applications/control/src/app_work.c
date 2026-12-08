@@ -9,6 +9,7 @@
 #include "app_init.h"
 #include "app_lrw_cmd.h"
 #include "app_sensor_drv.h"
+#include "app_lrw_trigger.h"
 #include "app_send.h"
 #include "app_sensor.h"
 #include "app_work.h"
@@ -72,7 +73,10 @@ static void send_work_handler(struct k_work *work)
 #endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
 #if defined(FEATURE_HARDWARE_CHESTER_X0_A)
-	app_sensor_trigger_clear();
+	/* Trigger ring is committed inside app_lrw_trigger_send (LRW) and
+	 * app_send (LTE) only on a successful uplink. No unconditional clear
+	 * here — un-encoded events survive across cycles, bounded by CAP via
+	 * drop-oldest in the edge callback. */
 	app_sensor_counter_clear();
 	app_sensor_voltage_clear();
 	app_sensor_current_clear();

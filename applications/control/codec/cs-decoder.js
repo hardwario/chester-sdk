@@ -19,6 +19,19 @@ function decodeUplink(input) {
 		return { data: data };
 	}
 
+	// Trigger events with ms timestamps and channel series have a layout of their own
+	if (input.fPort === 3) {
+		// Header bit 2 tells a counter series packet from a trigger event packet
+		if (buffer[0] & BIT(2)) {
+			decode_counter_series(data, input.recvTime);
+		} else if (buffer[0] & BIT(4)) {
+			decode_power_event(data);
+		} else {
+			decode_trigger_events(data);
+		}
+		return { data: data };
+	}
+
 	var header = u8();
 
 	if (header & BIT(0)) {
@@ -62,6 +75,114 @@ function decodeUplink(input) {
 	}
 
 	return { data: data };
+}
+
+// fPort 3 — trigger event packet
+// Layout: header u8 | timestamp_base u32_le | trigger_channel_mask u8 |
+//         trigger_states u8 | event_count u8 | N × (offset_ms u24_le, ch_idx:4 | ev_type:4)
+function decode_trigger_events(data) {
+	var header = u8();
+	data.header = header;
+	data.time_synced = (header & BIT(1)) ? true : false;
+
+	data.timestamp_base = u32();
+	data.trigger_channel_mask = u8();
+
+	var states = u8();
+	data.trigger_states = [];
+	for (var ch = 0; ch < 8; ch++) {
+		if (data.trigger_channel_mask & BIT(ch)) {
+			data.trigger_states.push((states & BIT(ch)) ? 1 : 0);
+		} else {
+			data.trigger_states.push(null);
+		}
+	}
+
+	var count = u8();
+	data.events = [];
+
+	for (var i = 0; i < count; i++) {
+		var b0 = u8();
+		var b1 = u8();
+		var b2 = u8();
+		var offset_ms = b0 | (b1 << 8) | (b2 << 16);
+		var packed = u8();
+		var ch_idx = (packed >> 4) & 0x0f;
+		var ev_type = packed & 0x0f;
+		data.events.push({
+			offset_ms: offset_ms,
+			channel: ch_idx + 1,
+			type: ev_type === 1 ? 'active' : 'inactive'
+		});
+	}
+}
+
+// fPort 3 counter series packet (header bit 2). Layout:
+//   u8 header (bit1 time synced, bit2 series, bit3 u16 deltas)
+//   u32 ts_base (end of the first window), u32 ts_now (device time at encoding)
+//   u16 aggreg_s, u8 n, u8 channel_mask
+//   per set bit: u32 value (counter at the end of the last window) + n deltas
+// Window k ends at ts_base + k * aggreg_s (device time). Without RTC sync the device
+// time is mapped to wall time through the receive time: rx - (ts_now - ts).
+function decode_counter_series(data, recvTime) {
+	var header = u8();
+	var wide = (header & BIT(3)) ? true : false;
+
+	data.header = header;
+	data.time_synced = (header & BIT(1)) ? true : false;
+
+	var ts_base = u32();
+	var ts_now = u32();
+	var aggreg = u16();
+	var n = u8();
+	var mask = u8();
+
+	data.counter_series = {
+		timestamp_base: ts_base,
+		timestamp_now: ts_now,
+		interval_aggreg: aggreg,
+		channels: []
+	};
+
+	// Wall-clock seconds of device time `ts`, or null when it cannot be resolved
+	var rx = recvTime ? Math.floor(new Date(recvTime).getTime() / 1000) : null;
+	function wall(ts) {
+		if (data.time_synced) {
+			return ts;
+		}
+		return rx === null ? null : rx - (ts_now - ts);
+	}
+
+	for (var ch = 0; ch < 8; ch++) {
+		if (!(mask & BIT(ch))) {
+			continue;
+		}
+
+		var value = u32();
+		var points = [];
+		for (var k = 0; k < n; k++) {
+			var delta = wide ? u16() : u8();
+			var end = ts_base + k * aggreg;
+			points.push({ timestamp: wall(end), delta: delta });
+		}
+
+		data.counter_series.channels.push({ channel: ch + 1, totalizer: value, series: points });
+	}
+}
+
+// fPort 3 power line event packet (header bit 4), sent on every line change. Layout:
+//   header u8 (bit1 = unix time, bit4 = power event) | timestamp u32_le |
+//   line u8 (0 unknown, 1 disconnected, 2 connected) | line_voltage_mv u16_le (0xffff unknown)
+function decode_power_event(data) {
+	var header = u8();
+	data.time_synced = (header & BIT(1)) ? true : false;
+	data.timestamp = u32();
+	var line = u8();
+	var mv = u16();
+	data.backup = {
+		line_voltage: mv !== 0xffff ? mv / 1000 : null,
+		backup_state: line === 2 ? 'connected' : (line === 1 ? 'disconnected' : null)
+	};
 }
 
 // Common parser functions

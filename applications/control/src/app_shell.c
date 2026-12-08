@@ -18,6 +18,7 @@
 
 /* ### Preserved code "includes" (begin) */
 #include "app_data.h"
+#include "app_totalizer.h"
 #include "app_handler.h"
 #include "app_sensor.h"
 #include "app_sensor_drv.h"
@@ -143,8 +144,8 @@ static void channel_print(const struct shell *shell, int ch_idx)
 	if (g_app_data.trigger[ch_idx]) {
 		struct app_data_trigger *t = g_app_data.trigger[ch_idx];
 
-		shell_print(shell, "channel %d: trigger, state: %s, events: %d", ch_num,
-			    t->trigger_active ? "active" : "inactive", t->event_count);
+		shell_print(shell, "channel %d: trigger, state: %s, events: %u", ch_num,
+			    t->trigger_active ? "active" : "inactive", (unsigned)t->count);
 	} else if (g_app_data.counter[ch_idx]) {
 		struct app_data_counter *c = g_app_data.counter[ch_idx];
 
@@ -286,7 +287,8 @@ static void channel_reset(const struct shell *shell, int ch_idx)
 	app_data_lock();
 
 	if (g_app_data.trigger[ch_idx]) {
-		g_app_data.trigger[ch_idx]->event_count = 0;
+		g_app_data.trigger[ch_idx]->head = 0;
+		g_app_data.trigger[ch_idx]->count = 0;
 		shell_print(shell, "channel %d: trigger reset", ch_num);
 	} else if (g_app_data.counter[ch_idx]) {
 		g_app_data.counter[ch_idx]->value = 0;
@@ -327,6 +329,9 @@ static int cmd_channel_reset(const struct shell *shell, size_t argc, char **argv
 		}
 		channel_reset(shell, ch_num - 1);
 	}
+
+	/* A counter reset must not come back from flash after a reboot */
+	app_totalizer_save_now();
 
 	return 0;
 }

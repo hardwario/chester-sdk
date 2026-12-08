@@ -302,10 +302,16 @@ static int encode(zcbor_state_t *zs)
 					zcbor_uint32_put(zs, CODEC_KEY_E_TRIGGER__STATE);
 					zcbor_uint32_put(zs, trigger->trigger_active ? 1 : 0);
 
-					if (trigger->event_count) {
+					if (trigger->count) {
+						uint16_t tail = app_data_trigger_tail(trigger);
 
+						/* base_ms + offset_ms is the absolute event time;
+						 * TSO wire stays in seconds. */
+						int64_t channel_base_ms = trigger->base_ms;
 						int64_t timestamp_abs =
-							trigger->events[0].timestamp;
+							(channel_base_ms +
+							 (int64_t)trigger->events[tail].offset_ms) /
+							1000;
 
 						zcbor_uint32_put(zs, CODEC_KEY_E_TRIGGER__EVENTS);
 						{
@@ -316,23 +322,22 @@ static int encode(zcbor_state_t *zs)
 							/* TSO absolute timestamp */
 							zcbor_int64_put(zs, timestamp_abs);
 
-							for (int i = 0; i < trigger->event_count;
-							     i++) {
-								/* TSO offset timestamp */
-								zcbor_int64_put(
-									zs,
-									trigger->events[i]
-											.timestamp -
-										timestamp_abs);
+							for (int i = 0; i < trigger->count; i++) {
+								uint16_t idx =
+									app_data_trigger_idx(trigger, i);
+								int64_t ev_abs =
+									(channel_base_ms +
+									 (int64_t)trigger->events[idx]
+										 .offset_ms) /
+									1000;
+								/* TSO offset timestamp (seconds) */
+								zcbor_int64_put(zs,
+										ev_abs - timestamp_abs);
 								zcbor_uint32_put(
 									zs,
-									trigger->events[i].is_active
+									trigger->events[idx].is_active
 										? 1
 										: 0);
-
-								LOG_WRN("Adding trigger event: %d",
-									trigger->events[i]
-										.is_active);
 							}
 
 							zcbor_list_end_encode(

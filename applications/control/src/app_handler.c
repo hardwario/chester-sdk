@@ -11,7 +11,10 @@
 #include "app_handler.h"
 #include "app_init.h"
 #include "app_lrw_cmd.h"
+#include "app_lrw_power.h"
+#include "app_lrw_series.h"
 #include "app_output.h"
+#include "app_totalizer.h"
 #include "app_work.h"
 #include "feature.h"
 
@@ -166,10 +169,15 @@ void app_handler_edge_trigger_callback(struct ctr_edge *edge, enum ctr_edge_even
 
 	struct app_data_trigger *trigger = CONTAINER_OF(edge, struct app_data_trigger, edge);
 
+	bool report = (g_app_config.trigger_report_active &&
+		       edge_event == CTR_EDGE_EVENT_ACTIVE) ||
+		      (g_app_config.trigger_report_inactive &&
+		       edge_event == CTR_EDGE_EVENT_INACTIVE);
+
 	app_data_lock();
 
 #if defined(FEATURE_SUBSYSTEM_LRW)
-	/* Before the event buffer: a full buffer must not hold back the status */
+	/* Before the event ring: a full ring must not hold back the status */
 	for (int i = 0; i < 4; i++) {
 		if (g_app_data.trigger[i] == trigger) {
 			app_lrw_cmd_input_changed(i);
@@ -178,48 +186,73 @@ void app_handler_edge_trigger_callback(struct ctr_edge *edge, enum ctr_edge_even
 	}
 #endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
-	/* The state is kept current even when the event buffer is full */
+	/* trigger_active mirrors live edge state regardless of report flags so
+	 * fPort 2 / `channel show` always reflect the input. */
 	trigger->trigger_active = edge_event == CTR_EDGE_EVENT_ACTIVE;
 
-	if (trigger->event_count < APP_DATA_MAX_TRIGGER_EVENTS) {
-		struct app_data_trigger_event *event = &trigger->events[trigger->event_count];
-
-		ret = ctr_rtc_get_ts(&event->timestamp);
+	bool flush = false;
+	if (report) {
+		int64_t ts_ms;
+		ret = ctr_rtc_get_ts_ms(&ts_ms);
 		if (ret) {
-			LOG_ERR("Call `ctr_rtc_get_ts` failed: %d", ret);
+			LOG_ERR("Call `ctr_rtc_get_ts_ms` failed: %d", ret);
 			app_data_unlock();
+			led_blink_event();
 			return;
 		}
 
-		event->is_active = edge_event == CTR_EDGE_EVENT_ACTIVE;
-		trigger->event_count++;
+		struct app_data_trigger_event *slot = &trigger->events[trigger->head];
+		uint32_t offset_ms;
 
-		LOG_INF("Event count: %d", trigger->event_count);
-	} else {
-		LOG_WRN("Measurement full");
-		app_data_unlock();
-		return;
+		if (trigger->count == 0) {
+			trigger->base_ms = ts_ms;
+			offset_ms = 0;
+		} else {
+			int64_t off = ts_ms - trigger->base_ms;
+			if (off < 0 || off > UINT32_MAX) {
+				/* Time domain shifted (e.g. RTC sync jump or backwards
+				 * step). The sync-acquired hook resets rings on the
+				 * usual transition; this guards the rest. */
+				LOG_WRN("Trigger event dropped: offset_ms=%lld out of range",
+					(long long)off);
+				app_data_unlock();
+				led_blink_event();
+				return;
+			}
+			offset_ms = (uint32_t)off;
+		}
+
+		slot->offset_ms = offset_ms;
+		slot->is_active = edge_event == CTR_EDGE_EVENT_ACTIVE;
+
+		trigger->head = (trigger->head + 1) % APP_DATA_MAX_TRIGGER_EVENTS;
+		if (trigger->count < APP_DATA_MAX_TRIGGER_EVENTS) {
+			trigger->count++;
+		} else {
+			/* Ring full — oldest event was just overwritten silently. */
+			LOG_WRN("Trigger ring full; oldest event dropped");
+		}
+
+		LOG_INF("Event count: %u", (unsigned)trigger->count);
+
+		flush = app_data_trigger_pending_unlocked() >=
+			g_app_config.trigger_buffer_threshold;
 	}
 
 	LOG_INF("Input: %d, 0x%08x", (int)trigger->trigger_active, (uint32_t)trigger);
 
+	app_data_unlock();
+
 #if defined(FEATURE_SUBSYSTEM_LRW)
 	/* In status mode the input-change status is the report */
-	bool report = !app_lrw_cmd_status_mode();
-#else
-	bool report = true;
+	if (app_lrw_cmd_status_mode()) {
+		flush = false;
+	}
 #endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
-	if (report && g_app_config.trigger_report_active && edge_event == CTR_EDGE_EVENT_ACTIVE) {
+	if (flush) {
 		send_with_rate_limit();
 	}
-
-	if (report && g_app_config.trigger_report_inactive &&
-	    edge_event == CTR_EDGE_EVENT_INACTIVE) {
-		send_with_rate_limit();
-	}
-
-	app_data_unlock();
 
 	led_blink_event();
 }
@@ -239,8 +272,27 @@ void app_handler_edge_counter_callback(struct ctr_edge *edge, enum ctr_edge_even
 
 		app_data_unlock();
 
+		app_totalizer_notify();
+
 		led_blink_event();
 	}
+}
+
+void app_handler_ctr_rtc_event(enum ctr_rtc_event event, void *user_data)
+{
+	if (event != CTR_RTC_EVENT_SYNC_ACQUIRED) {
+		return;
+	}
+
+	/* Drop everything queued in the uptime-ms domain so the next insert
+	 * re-seeds base_ms from the now-synced unix-ms domain. Per-packet wire
+	 * format only flags time_sync at encode time, so a single ring must
+	 * never mix domains. */
+	app_data_lock();
+	app_data_trigger_reset_unlocked();
+	app_data_unlock();
+
+	LOG_INF("RTC sync acquired; trigger rings reset");
 }
 
 #endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
@@ -257,6 +309,14 @@ void app_handler_power_event(const struct ctr_power_event *event, void *user_dat
 	    (event->line == CTR_POWER_LINE_CONNECTED ||
 	     event->line == CTR_POWER_LINE_DISCONNECTED)) {
 		return;
+	}
+
+	/* The moment of the change on fPort 3; the report below carries the state on fPort 2 */
+	if (g_app_config.mode == APP_CONFIG_MODE_LRW) {
+		int ret = app_lrw_power_send_event(event);
+		if (ret) {
+			LOG_ERR("Call `app_lrw_power_send_event` failed: %d", ret);
+		}
 	}
 #endif /* defined(FEATURE_SUBSYSTEM_LRW) */
 
@@ -302,9 +362,15 @@ void app_handler_lrw(enum ctr_lrw_event event, union ctr_lrw_event_data *data, v
 		break;
 	case CTR_LRW_EVENT_SEND_OK:
 		LOG_INF("Event `CTR_LRW_EVENT_SEND_OK`");
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		app_lrw_series_on_send(data->send_ok.corr_id, true);
+#endif
 		break;
 	case CTR_LRW_EVENT_SEND_ERR:
 		LOG_INF("Event `CTR_LRW_EVENT_SEND_ERR`");
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+		app_lrw_series_on_send(data->send_err.corr_id, false);
+#endif
 		break;
 	case CTR_LRW_EVENT_RECV:
 		LOG_INF("Event `CTR_LRW_EVENT_RECV`");

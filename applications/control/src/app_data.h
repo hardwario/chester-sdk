@@ -37,7 +37,7 @@
 
 #define APP_DATA_COUNTER_MAX_MEASUREMENTS 64
 
-#define APP_DATA_MAX_TRIGGER_EVENTS 128
+#define APP_DATA_MAX_TRIGGER_EVENTS CONFIG_APP_TRIGGER_BUFFER_CAP
 
 #define APP_DATA_HYGRO_MAX_SAMPLES      64
 #define APP_DATA_HYGRO_MAX_MEASUREMENTS 64
@@ -61,15 +61,26 @@ extern "C" {
 
 #if defined(FEATURE_HARDWARE_CHESTER_X0_A)
 
-struct app_data_trigger_event {
-	int64_t timestamp;
+struct __packed app_data_trigger_event {
+	uint32_t offset_ms; /* relative to enclosing app_data_trigger.base_ms; max ~49.7 days */
 	bool is_active;
 };
 
 struct app_data_trigger {
 	struct ctr_edge edge;
 	bool trigger_active;
-	int event_count;
+	/* Drop-oldest ring over events[]. head = next write index modulo CAP;
+	 * count = live events in the ring (0..CAP). Tail is implicit:
+	 * (head - count + CAP) % CAP. Each successful encode advances tail
+	 * (count -= encoded). Send failures don't restore the events — v1
+	 * semantics are "no retry on fail". */
+	uint16_t head;
+	uint16_t count;
+	/* Reference timestamp (ms since UNIX epoch when ctr_rtc_is_synced(),
+	 * else uptime ms). Set on the empty→non-empty transition; events[]
+	 * carry uint32 offsets relative to this. The RTC sync-acquired hook
+	 * resets the ring so a single ring never mixes time domains. */
+	int64_t base_ms;
 	struct app_data_trigger_event events[APP_DATA_MAX_TRIGGER_EVENTS];
 };
 
@@ -258,6 +269,36 @@ extern struct app_data g_app_data;
 int app_data_init(void);
 void app_data_lock(void);
 void app_data_unlock(void);
+
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+/* Trigger event ring helpers. tail/idx/commit are pure ring math over
+ * struct app_data_trigger.events[]. pending* sums live events across
+ * channels currently in TRIGGER mode. All read-only except commit(),
+ * which advances tail by decrementing count. Caller holds app_data_lock
+ * for the *_unlocked variants. */
+uint16_t app_data_trigger_tail(const struct app_data_trigger *t);
+uint16_t app_data_trigger_idx(const struct app_data_trigger *t, uint16_t i);
+int app_data_trigger_pending_unlocked(void);
+int app_data_trigger_pending(void);
+void app_data_trigger_commit(struct app_data_trigger *t, int n);
+
+/* Snapshot live count of every trigger channel — paired with
+ * app_data_trigger_commit_snapshot for commit-after-success on the LTE path
+ * (encode reads the ring, send may fail, commit only once cloud accepts).
+ * Caller may release/re-acquire app_data_lock between the two calls. */
+void app_data_trigger_snapshot_unlocked(int pre_count[APP_DATA_NUM_CHANNELS]);
+
+/* Commit min(pre_count[i], current count[i]) on each channel — the cap
+ * covers concurrent edges that arrived between snapshot and commit. */
+void app_data_trigger_commit_snapshot(const int pre_count[APP_DATA_NUM_CHANNELS]);
+
+/* Drop every queued event on every channel. base_ms is re-seeded by the
+ * next insert. Caller holds app_data_lock. Used by the RTC sync-acquired
+ * hook to avoid mixing uptime-ms and unix-ms in a single ring. */
+void app_data_trigger_reset_unlocked(void);
+/* Drops the oldest `count` aggregated windows and advances the series timestamp */
+void app_data_counter_consume_unlocked(struct app_data_counter *counter, int count);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
 
 #ifdef __cplusplus
 }

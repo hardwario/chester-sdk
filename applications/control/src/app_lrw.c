@@ -73,8 +73,12 @@ static int encode_x0(struct ctr_buf *buf, int first, int count)
 			ret |= ctr_buf_append_u8(buf, APP_CONFIG_CHANNEL_MODE_TRIGGER);
 			int val = 0;
 			val = g_app_data.trigger[i]->trigger_active ? 0x01 : 0x00;
-			if (g_app_data.trigger[i]->event_count) {
-				val |= g_app_data.trigger[i]->events[0].is_active ? 0x02 : 0x04;
+			struct app_data_trigger *t = g_app_data.trigger[i];
+			if (t->count) {
+				/* Oldest live event in the ring */
+				uint16_t tail = (t->head - t->count + APP_DATA_MAX_TRIGGER_EVENTS) %
+						APP_DATA_MAX_TRIGGER_EVENTS;
+				val |= t->events[tail].is_active ? 0x02 : 0x04;
 			}
 			ret |= ctr_buf_append_u8(buf, val);
 		} else if (g_app_data.counter[i]) {

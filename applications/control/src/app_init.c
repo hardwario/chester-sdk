@@ -11,6 +11,7 @@
 #include "app_init.h"
 #include "app_lrw_cmd.h"
 #include "app_sensor_drv.h"
+#include "app_totalizer.h"
 #include "app_work.h"
 #include "app_x0_map.h"
 #include "feature.h"
@@ -88,7 +89,21 @@ static int init_edge(struct ctr_edge *edge, ctr_edge_cb_t cb, const struct devic
 		}
 	}
 
-	ret = ctr_edge_init(edge, spec, false);
+	/* Start from the actual input level, otherwise an input that is already
+	 * active at boot produces a spurious ACTIVE edge (one extra counter pulse
+	 * on top of the restored totalizer after every reboot) */
+	/* Let the input settle after the mode and pull change (a floating input
+	 * needs a few ms), otherwise the read sees the old level and the first
+	 * real reading turns into a spurious edge */
+	k_msleep(50);
+
+	ret = gpio_pin_get_dt(spec);
+	if (ret < 0) {
+		LOG_ERR("Call `gpio_pin_get_dt` failed: %d", ret);
+		return ret;
+	}
+
+	ret = ctr_edge_init(edge, spec, ret > 0);
 	if (ret) {
 		LOG_ERR("Call `ctr_edge_init` failed: %d", ret);
 		return ret;
@@ -171,6 +186,16 @@ static int init_chester_x0_triggers(const struct device *dev, int ch_start, int 
 				LOG_ERR("Call `init_edge` failed: %d", ret);
 				return ret;
 			}
+
+			/* The edge starts from the actual input level and reports no
+			 * boot-time edge, so seed the reported state from it */
+			bool is_active;
+			ret = ctr_edge_get_active(&g_app_data.trigger[ch_idx]->edge, &is_active);
+			if (ret) {
+				LOG_ERR("Call `ctr_edge_get_active` failed: %d", ret);
+				return ret;
+			}
+			g_app_data.trigger[ch_idx]->trigger_active = is_active;
 		}
 	}
 
@@ -437,7 +462,8 @@ static int init_chester_x0(void)
 	/* Clear spurious events from GPIO initialization */
 	for (int i = 0; i < 4; i++) {
 		if (g_app_data.trigger[i]) {
-			g_app_data.trigger[i]->event_count = 0;
+			g_app_data.trigger[i]->head = 0;
+			g_app_data.trigger[i]->count = 0;
 		}
 		if (g_app_data.counter[i]) {
 			g_app_data.counter[i]->value = 0;
@@ -549,7 +575,8 @@ static int init_chester_x0_b(void)
 	/* Clear spurious events from GPIO initialization */
 	for (int i = 4; i < 8; i++) {
 		if (g_app_data.trigger[i]) {
-			g_app_data.trigger[i]->event_count = 0;
+			g_app_data.trigger[i]->head = 0;
+			g_app_data.trigger[i]->count = 0;
 		}
 		if (g_app_data.counter[i]) {
 			g_app_data.counter[i]->value = 0;
@@ -676,6 +703,14 @@ int app_init(void)
 	}
 #endif /* defined(FEATURE_SUBSYSTEM_BUTTON) */
 
+#if defined(FEATURE_HARDWARE_CHESTER_X0_A)
+	ret = ctr_rtc_set_event_cb(app_handler_ctr_rtc_event, NULL);
+	if (ret) {
+		LOG_ERR("Call `ctr_rtc_set_event_cb` failed: %d", ret);
+		return ret;
+	}
+#endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
+
 	ctr_led_set(CTR_LED_CHANNEL_R, true);
 
 	ret = ctr_wdog_set_timeout(120000);
@@ -708,6 +743,11 @@ int app_init(void)
 		LOG_ERR("Call `init_chester_x0_b` failed: %d", ret);
 	}
 #endif /* defined(FEATURE_HARDWARE_CHESTER_X0_B) */
+
+	ret = app_totalizer_restore();
+	if (ret) {
+		LOG_ERR("Call `app_totalizer_restore` failed: %d", ret);
+	}
 #endif /* defined(FEATURE_HARDWARE_CHESTER_X0_A) */
 
 #if defined(FEATURE_SUBSYSTEM_DS18B20)

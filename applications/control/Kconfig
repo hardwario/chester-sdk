@@ -60,6 +60,22 @@ config CTR_SOIL_SENSOR
 	default y
 
 # ### Preserved code "k_config" (begin)
+
+config APP_TRIGGER_BUFFER_CAP
+	int "Per-channel trigger event ring capacity"
+	default 32
+	range 8 256
+	depends on SHIELD_CTR_X0_A
+	help
+	  Per-channel ring of trigger events buffered for fPort 3 / LTE event
+	  list. Default 32 covers <=10 edges/s for typical alarm / sensor
+	  use. Bump to 128+ for high-rate inputs (encoder pulses) where
+	  drop-oldest would lose meaningful data; for pure pulse counting
+	  prefer counter mode.
+
+	  8 channels x CAP x sizeof(struct app_data_trigger_event) (16 B)
+	  -> 4 KB SRAM at default, ~33 KB at the upper bound.
+
 # ^^^ Preserved code "k_config" (end)
 
 rsource "Kconfig.variant"
