@@ -50,6 +50,10 @@ int app_lrw_encode(struct ctr_buf *buf)
 				  IS_ENABLED(FEATURE_HARDWARE_CHESTER_TC_B)
 			  ? BIT(10)
 			  : 0;
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	/* Field BACKUP: external power line (CHESTER-Z), same block as push/current/control */
+	header |= ctr_power_get_source() != CTR_POWER_SOURCE_NONE ? BIT(11) : 0;
+#endif
 
 	// If we used extended header
 	if (header >= BIT(8)) {
@@ -103,6 +107,12 @@ int app_lrw_encode(struct ctr_buf *buf)
 
 #if defined(FEATURE_HARDWARE_CHESTER_TC_A) || defined(FEATURE_HARDWARE_CHESTER_TC_B)
 	CTR_ENCODE_LRW_TC_THERM(buf);
+#endif
+
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	if (header & BIT(11)) {
+		ret |= ctr_power_lrw_encode_external(buf);
+	}
 #endif
 
 	app_data_unlock();

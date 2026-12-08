@@ -56,6 +56,10 @@ function decodeUplink(input) {
     decode_tc(data);
   }
 
+  if (header & BIT(11)) {
+    decode_backup(data);
+  }
+
   return { data: data };
 }
 
@@ -210,6 +214,19 @@ function decode_rtd(data) {
 
     data.rtd_thermometers.push(t);
   }
+}
+
+// External power line (CHESTER-Z), same block and output as push/current/control
+function decode_backup(data) {
+  var line_mv = u16();
+  var battery_mv = u16();
+  var state = u8();
+
+  data.backup = {
+    line_voltage: line_mv !== 0xffff ? line_mv / 1000 : null,
+    battery_voltage: battery_mv !== 0xffff ? battery_mv / 1000 : null,
+    backup_state: state !== 0 ? 'connected' : 'disconnected'
+  };
 }
 
 function decode_tc(data) {

@@ -25,6 +25,7 @@
  */
 
 var cursor = 0;
+var g_version = 0; // payload version of the frame being decoded
 var buffer;
 
 // Device type constants (must match app_device.h)
@@ -59,6 +60,7 @@ function decodeUplink(input) {
   //   v2 - low nibble is a device COUNT, that many devices follow
   var header = u8();
   data.version = (header >> 4) & 0x0F;
+  g_version = data.version;
 
   // Assigned before the system data so a v1 payload keeps the exact key order the previous
   // decoder produced - the output is then byte-identical for everything already deployed.
@@ -70,6 +72,14 @@ function decodeUplink(input) {
   decode_batt(data);
   decode_accel(data);
   decode_therm(data);
+
+  // v3: flags byte, bit 0 = BACKUP block (external power line) follows
+  if (data.version >= 3) {
+    var flags = u8();
+    if (flags & 0x01) {
+      decode_backup(data);
+    }
+  }
 
   if (data.version >= 2) {
     var count = header & 0x0F;
@@ -88,6 +98,30 @@ function decodeUplink(input) {
   }
 
   return { data: data };
+}
+
+// Meter / inverter energy in kWh: Float16 up to v3, U32 Wh from v4 (0xFFFFFFFF = n/a)
+function decode_energy() {
+  if (g_version >= 4) {
+    var wh = u32();
+    return wh === 0xffffffff ? null : wh / 1000;
+  }
+  var v = float16_to_float32(buffer, cursor);
+  cursor += 2;
+  return v;
+}
+
+// External power line (CHESTER-Z), same block and output as push/current/control
+function decode_backup(data) {
+  var line_mv = u16();
+  var battery_mv = u16();
+  var state = u8();
+
+  data.backup = {
+    line_voltage: line_mv !== 0xffff ? line_mv / 1000 : null,
+    battery_voltage: battery_mv !== 0xffff ? battery_mv / 1000 : null,
+    backup_state: state !== 0 ? 'connected' : 'disconnected'
+  };
 }
 
 // The Things Network
@@ -426,10 +460,8 @@ function decode_em1xx_float16(data) {
   cursor += 2;
   data.frequency = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.energy_in = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.energy_out = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.energy_in = decode_energy();
+  data.energy_out = decode_energy();
 }
 
 /**
@@ -466,10 +498,8 @@ function decode_em5xx_float16(data) {
   cursor += 2;
   data.frequency = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.energy_in = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.energy_out = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.energy_in = decode_energy();
+  data.energy_out = decode_energy();
 }
 
 /**
@@ -485,10 +515,8 @@ function decode_or_we_504_float16(data) {
   cursor += 2;
   data.frequency = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.energy_in = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.energy_out = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.energy_in = decode_energy();
+  data.energy_out = decode_energy();
 }
 
 /**
@@ -525,10 +553,8 @@ function decode_or_we_516_float16(data) {
   cursor += 2;
   data.frequency = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.energy = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.energy_out = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.energy = decode_energy();
+  data.energy_out = decode_energy();
 }
 
 /**
@@ -565,10 +591,8 @@ function decode_iem3000_float16(data) {
   cursor += 2;
   data.frequency = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.energy_in = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.energy_out = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.energy_in = decode_energy();
+  data.energy_out = decode_energy();
 }
 
 /**
@@ -687,10 +711,8 @@ function decode_solax_g3_float16(data) {
   cursor += 2;
   data.feedin_power = float16_to_float32(buffer, cursor);
   cursor += 2;
-  data.feedin_energy = float16_to_float32(buffer, cursor);
-  cursor += 2;
-  data.consume_energy = float16_to_float32(buffer, cursor);
-  cursor += 2;
+  data.feedin_energy = decode_energy();
+  data.consume_energy = decode_energy();
   data.eps_power_l1 = float16_to_float32(buffer, cursor);
   cursor += 2;
   data.eps_power_l2 = float16_to_float32(buffer, cursor);

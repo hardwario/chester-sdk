@@ -49,19 +49,38 @@ static inline int encode_float16_le(struct ctr_buf *buf, float value)
 	return ctr_buf_append_u16_le(buf, f16);
 }
 
+/* Meter energy (kWh in app data) as U32 Wh, 0xFFFFFFFF if not available or out of range.
+ * Float16 has 11 significant bits: 32 kWh steps above 32768 kWh, overflow at 65504. */
+static inline int encode_energy_wh(struct ctr_buf *buf, bool valid, float kwh)
+{
+	double wh = (double)kwh * 1000.0;
+
+	if (!valid || isnan(wh) || wh < 0.0 || wh >= (double)UINT32_MAX) {
+		return ctr_buf_append_u32_le(buf, UINT32_MAX);
+	}
+
+	return ctr_buf_append_u32_le(buf, (uint32_t)(wh + 0.5));
+}
+
 /*
- * LRW Payload Structure v2 (Float16 for RS-485):
+ * LRW Payload Structure v4 (Float16 for RS-485):
  *
  * Strategy: as many devices per message as fit the MTU, the rest in follow-up messages
  *
  * Header (1 byte):
- *   BIT(7-4): Protocol version (2)
+ *   BIT(7-4): Protocol version (4)
  *   BIT(3-0): Device count in this message
  *
  * System Data (8 bytes):
  *   Battery: 5B (CHESTER standard encoding)
  *   Accelerometer: 1B (orientation)
  *   Thermometer: 2B (INT16, /100 C)
+ *
+ * Flags (1 byte, since v3):
+ *   BIT(0): BACKUP block follows - external power line (CHESTER-Z), 5B, same block
+ *           as push/current/control: u16 line mV, u16 battery mV (0xFFFF = unknown),
+ *           u8 line present. Once per report, in the first message with room for
+ *           it, else alone in a message with no devices (count 0) at the end.
  *
  * Device Header (4 bytes), repeated per device:
  *   [type:u8]   - Device type enum
@@ -70,21 +89,22 @@ static inline int encode_float16_le(struct ctr_buf *buf, float value)
  *   [len:u8]    - Length of the device data that follows, so a decoder can skip
  *                 a type it does not know and still decode the devices after it
  *
- * Device Data (Float16 for RS-485, INT16 for MicroSENS):
+ * Device Data (Float16 for RS-485, INT16 for MicroSENS; since v4: meter and
+ *              inverter energies as U32 Wh, 0xFFFFFFFF = not available):
  *
- *   EM111 (6×Float16 = 12 bytes):
+ *   EM111 (4×Float16 + 2×U32 Wh = 16 bytes):
  *     voltage, current, power, frequency, energy_in, energy_out
  *
- *   EM530 (15×Float16 = 30 bytes):
+ *   EM530 (13×Float16 + 2×U32 Wh = 34 bytes):
  *     voltage_l1, voltage_l2, voltage_l3,
  *     current_l1, current_l2, current_l3,
  *     power_l1, power_l2, power_l3,
  *     power_total, frequency, energy_in, energy_out
  *
- *   OR-WE-504 (6×Float16 = 12 bytes):
+ *   OR-WE-504 (4×Float16 + 2×U32 Wh = 16 bytes):
  *     voltage, current, power, frequency, energy_in, energy_out
  *
- *   OR-WE-516 (15×Float16 = 30 bytes):
+ *   OR-WE-516 (13×Float16 + 2×U32 Wh = 34 bytes):
  *     Same as EM530
  *
  *   Piketronic RPP-R (4×Float16 = 8 bytes):
@@ -101,12 +121,12 @@ static inline int encode_float16_le(struct ctr_buf *buf, float value)
  *   Table-driven devices: one value per item, see encode_items()
  *
  * Size of one device block (header + data):
- *   EM111/OR-WE-504:  4 + 12 = 16 bytes
- *   EM530/OR-WE-516:  4 + 30 = 34 bytes
+ *   EM111/OR-WE-504:  4 + 16 = 20 bytes
+ *   EM530/OR-WE-516:  4 + 34 = 38 bytes
  *   MicroSENS:        4 +  6 = 10 bytes
  *   Piketronic RPP-R: 4 +  8 = 12 bytes
  *   Piketronic RPP-U: 4 + 10 = 14 bytes
- * plus 9 bytes of header and system data per message.
+ * plus 10 bytes of header, system data and flags per message (15 with BACKUP).
  */
 
 /*
@@ -182,7 +202,7 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		}                                                                                  \
 	} while (0)
 
-/* EM111 single-phase encoding macro (6×Float16 = 12 bytes) */
+/* EM111 single-phase encoding macro (4×Float16 + 2×U32 = 16 bytes) */
 #define ENCODE_EM1XX_FLOAT16(buf)                                                                  \
 	do {                                                                                       \
 		const struct app_data_em1xx *d = em1xx_get_data(slot);                             \
@@ -190,11 +210,11 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		ret |= encode_float16_le(buf, d->valid ? d->current : NAN);                        \
 		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
 		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_in : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_out : NAN);                     \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in);                              \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_out);                             \
 	} while (0)
 
-/* EM530 three-phase encoding macro (15×Float16 = 30 bytes) */
+/* EM530 three-phase encoding macro (13×Float16 + 2×U32 = 34 bytes) */
 #define ENCODE_EM5XX_FLOAT16(buf)                                                                  \
 	do {                                                                                       \
 		const struct app_data_em5xx *d = em5xx_get_data(slot);                             \
@@ -213,11 +233,11 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		/* Totals */                                                                       \
 		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
 		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_in : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_out : NAN);                     \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in);                              \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_out);                             \
 	} while (0)
 
-/* OR-WE-504 single-phase encoding macro (6×Float16 = 12 bytes) */
+/* OR-WE-504 single-phase encoding macro (4×Float16 + 2×U32 = 16 bytes) */
 #define ENCODE_OR_WE_504_FLOAT16(buf)                                                              \
 	do {                                                                                       \
 		const struct app_data_or_we_504 *d = or_we_504_get_data(slot);                     \
@@ -225,12 +245,11 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		ret |= encode_float16_le(buf, d->valid ? d->current : NAN);                        \
 		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
 		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
-		float energy_kwh = d->valid ? (d->energy_in / 1000.0f) : NAN;                      \
-		ret |= encode_float16_le(buf, energy_kwh); /* Energy in */                         \
-		ret |= encode_float16_le(buf, 0.0f);       /* Energy out (not supported) */        \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in); /* Energy in */              \
+		ret |= encode_energy_wh(buf, false, NAN); /* Energy out (not supported) */         \
 	} while (0)
 
-/* OR-WE-516 three-phase encoding macro (15×Float16 = 30 bytes) */
+/* OR-WE-516 three-phase encoding macro (13×Float16 + 2×U32 = 34 bytes) */
 #define ENCODE_OR_WE_516_FLOAT16(buf)                                                              \
 	do {                                                                                       \
 		const struct app_data_or_we_516 *d = or_we_516_get_data(slot);                     \
@@ -249,11 +268,11 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		/* Totals */                                                                       \
 		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
 		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_in : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_out : NAN);                     \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in);                              \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_out);                             \
 	} while (0)
 
-/* iEM3000 three-phase encoding macro (13×Float16 = 26 bytes) */
+/* iEM3000 three-phase encoding macro (11×Float16 + 2×U32 = 30 bytes) */
 #define ENCODE_IEM3000_FLOAT16(buf)                                                                \
 	do {                                                                                       \
 		const struct app_data_iem3000 *d = iem3000_get_data(slot);                         \
@@ -272,8 +291,8 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		/* Totals */                                                                       \
 		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
 		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_in : NAN);                      \
-		ret |= encode_float16_le(buf, d->valid ? d->energy_out : NAN);                     \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in);                              \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_out);                             \
 	} while (0)
 
 /* Promag MF7S RFID encoding macro (4B UID + 4B timestamp + 2B counter = 10 bytes) */
@@ -335,7 +354,7 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		ret |= encode_float16_le(buf, d->valid ? (float)d->voltage_mv / 1000.f : NAN);     \
 	} while (0)
 
-/* SolaX X3-Hybrid G3 customer set (11×Float16 = 22 bytes) */
+/* SolaX X3-Hybrid G3 customer set (9×Float16 + 2×U32 = 26 bytes) */
 #define ENCODE_SOLAX_G3_FLOAT16(buf)                                                               \
 	do {                                                                                       \
 		const struct app_data_solax_g3 *d = solax_g3_get_data(slot);                       \
@@ -345,8 +364,8 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 		ret |= encode_float16_le(buf, d->valid ? d->bat_temp : NAN);                       \
 		ret |= encode_float16_le(buf, d->valid ? d->bat_soc : NAN);                        \
 		ret |= encode_float16_le(buf, d->valid ? d->feedin_power : NAN);                   \
-		ret |= encode_float16_le(buf, d->valid ? d->feedin_energy_total : NAN);            \
-		ret |= encode_float16_le(buf, d->valid ? d->consume_energy_total : NAN);           \
+		ret |= encode_energy_wh(buf, d->valid, d->feedin_energy_total);                    \
+		ret |= encode_energy_wh(buf, d->valid, d->consume_energy_total);                   \
 		ret |= encode_float16_le(buf, d->valid ? d->eps_power_l1 : NAN);                   \
 		ret |= encode_float16_le(buf, d->valid ? d->eps_power_l2 : NAN);                   \
 		ret |= encode_float16_le(buf, d->valid ? d->eps_power_l3 : NAN);                   \
@@ -370,12 +389,23 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
  * @param packed_mask Set to BIT(idx) of every device in the message (NULL = not needed)
  * @return Number of devices packed, or a negative errno
  */
-int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint8_t *packed_mask)
+bool app_lrw_has_backup(void)
+{
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	return ctr_power_get_source() != CTR_POWER_SOURCE_NONE;
+#else
+	return false;
+#endif
+}
+
+int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint8_t *packed_mask,
+			 bool *backup)
 {
 	int ret = 0;
 	int packed = 0;
 
-	if (start_idx < 0 || start_idx >= APP_CONFIG_MAX_DEVICES || next_idx == NULL) {
+	/* start_idx == APP_CONFIG_MAX_DEVICES: no devices, a BACKUP-only message */
+	if (start_idx < 0 || start_idx > APP_CONFIG_MAX_DEVICES || next_idx == NULL) {
 		LOG_ERR("Invalid arguments: start_idx=%d", start_idx);
 		return -EINVAL;
 	}
@@ -412,6 +442,23 @@ int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint
 	CTR_ENCODE_LRW_THERM(buf); /* 2 bytes */
 #else
 	ret |= ctr_buf_append_u16_le(buf, 0);
+#endif
+
+	/* Flags (v3) and the optional BACKUP block */
+	size_t flags_pos = ctr_buf_get_used(buf);
+	uint8_t flags = 0;
+
+	if (backup) {
+		flags |= *backup && app_lrw_has_backup() ? BIT(0) : 0;
+		*backup = false;
+	}
+
+	ret |= ctr_buf_append_u8(buf, flags);
+
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	if (flags & BIT(0)) {
+		ret |= ctr_power_lrw_encode_external(buf); /* 5 bytes */
+	}
 #endif
 
 	LOG_DBG("System data encoded, buffer size: %zu", ctr_buf_get_used(buf));
@@ -461,19 +508,19 @@ int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint
 			ENCODE_MICROSENS(buf); /* 6 bytes INT16 */
 			break;
 		case APP_DEVICE_TYPE_EM1XX:
-			ENCODE_EM1XX_FLOAT16(buf); /* 12 bytes Float16 */
+			ENCODE_EM1XX_FLOAT16(buf); /* 16 bytes */
 			break;
 		case APP_DEVICE_TYPE_EM5XX:
-			ENCODE_EM5XX_FLOAT16(buf); /* 30 bytes Float16 */
+			ENCODE_EM5XX_FLOAT16(buf); /* 34 bytes */
 			break;
 		case APP_DEVICE_TYPE_OR_WE_504:
-			ENCODE_OR_WE_504_FLOAT16(buf); /* 12 bytes Float16 */
+			ENCODE_OR_WE_504_FLOAT16(buf); /* 16 bytes */
 			break;
 		case APP_DEVICE_TYPE_OR_WE_516:
-			ENCODE_OR_WE_516_FLOAT16(buf); /* 30 bytes Float16 */
+			ENCODE_OR_WE_516_FLOAT16(buf); /* 34 bytes */
 			break;
 		case APP_DEVICE_TYPE_IEM3000:
-			ENCODE_IEM3000_FLOAT16(buf); /* 26 bytes Float16 */
+			ENCODE_IEM3000_FLOAT16(buf); /* 30 bytes */
 			break;
 		case APP_DEVICE_TYPE_PROMAG_MF7S:
 			ENCODE_PROMAG_MF7S(buf); /* 10 bytes */
@@ -488,7 +535,7 @@ int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint
 			ENCODE_PIKETRONIC_RPPU_FLOAT16(buf); /* 10 bytes: 5xFloat16 */
 			break;
 		case APP_DEVICE_TYPE_SOLAX_G3:
-			ENCODE_SOLAX_G3_FLOAT16(buf); /* 22 bytes: 11xFloat16 */
+			ENCODE_SOLAX_G3_FLOAT16(buf); /* 26 bytes: 9xFloat16 + 2xU32 */
 			break;
 		default:
 			app_driver_slot_unlock(slot);
@@ -508,6 +555,18 @@ encoded:
 
 		if (dev_ret || ctr_buf_get_used(buf) > APP_LRW_MTU) {
 			ctr_buf_seek(buf, mark);
+
+			if (packed == 0 && (flags & BIT(0))) {
+				/* The first device does not fit next to the BACKUP block: drop
+				 * the block from this message and retry the same device.
+				 */
+				ctr_buf_seek(buf, flags_pos);
+				flags &= ~BIT(0);
+				ret |= ctr_buf_append_u8(buf, flags);
+				LOG_DBG("Device %d does not fit with BACKUP, block dropped", idx);
+				idx--;
+				continue;
+			}
 
 			if (packed == 0) {
 				/* A single device that cannot fit on its own is a real problem,
@@ -545,7 +604,11 @@ encoded:
 
 	*next_idx = idx;
 
-	if (packed == 0) {
+	if (backup) {
+		*backup = (flags & BIT(0)) != 0;
+	}
+
+	if (packed == 0 && !(flags & BIT(0))) {
 		return 0;
 	}
 
@@ -573,7 +636,7 @@ encoded:
 int app_lrw_encode(struct ctr_buf *buf)
 {
 	int next_idx = APP_CONFIG_MAX_DEVICES;
-	int packed = app_lrw_encode_multi(buf, 0, &next_idx, NULL);
+	int packed = app_lrw_encode_multi(buf, 0, &next_idx, NULL, NULL);
 
 	if (packed < 0) {
 		return packed;

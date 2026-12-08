@@ -47,7 +47,7 @@ function decodeUplink(input) {
 	}
 
 	if (header & BIT(3)) {
-		decode_hygro(data);
+		decode_backup(data);
 	}
 
 	if (header & BIT(4)) {
@@ -235,12 +235,17 @@ function decode_therm(data) {
 	set_if_valid(data, 'therm_temperature', temperature === 0x7fff ? null : temperature / 100);
 }
 
-function decode_hygro(data) {
-	var temperature = s16();
-	var humidity = u8();
+// External power line (CHESTER-Z or X4), same block and output as push/current
+function decode_backup(data) {
+	var line_mv = u16();
+	var battery_mv = u16();
+	var state = u8();
 
-	set_if_valid(data, 'hygro_temperature', temperature === 0x7fff ? null : temperature / 100);
-	set_if_valid(data, 'hygro_humidity', humidity === 0xff ? null : humidity / 2);
+	data.backup = {
+		line_voltage: line_mv !== 0xffff ? line_mv / 1000 : null,
+		battery_voltage: battery_mv !== 0xffff ? battery_mv / 1000 : null,
+		backup_state: state !== 0 ? 'connected' : 'disconnected'
+	};
 }
 
 function decode_w1(data) {

@@ -144,9 +144,10 @@ static int encode(struct ctr_buf *buf, uint8_t header)
 	}
 #endif
 
-#if defined(FEATURE_HARDWARE_CHESTER_S2)
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	/* Field BACKUP: external power line (CHESTER-Z or X4), same block as push/current */
 	if (header & BIT(3)) {
-		CTR_ENCODE_LRW_S2(buf);
+		ret |= ctr_power_lrw_encode_external(buf);
 	}
 #endif
 
@@ -267,7 +268,10 @@ int app_lrw_encode(struct ctr_buf *buf, struct ctr_buf *buf_b)
 	header |= IS_ENABLED(FEATURE_SUBSYSTEM_POWER) ? BIT(0) : 0;
 	header |= IS_ENABLED(CONFIG_CTR_ACCEL) ? BIT(1) : 0;
 	header |= IS_ENABLED(CONFIG_CTR_THERM) ? BIT(2) : 0;
-	header |= IS_ENABLED(FEATURE_HARDWARE_CHESTER_S2) ? BIT(3) : 0;
+#if defined(FEATURE_SUBSYSTEM_POWER)
+	/* Bit 3 was hygro (CHESTER-S2), which no Control variant ships */
+	header |= ctr_power_get_source() != CTR_POWER_SOURCE_NONE ? BIT(3) : 0;
+#endif
 	header |= IS_ENABLED(FEATURE_SUBSYSTEM_DS18B20) ? BIT(4) : 0;
 	header |= IS_ENABLED(FEATURE_SUBSYSTEM_BLE_TAG) ? BIT(5) : 0;
 	header |= IS_ENABLED(FEATURE_HARDWARE_CHESTER_X0_A) ? BIT(6) : 0;

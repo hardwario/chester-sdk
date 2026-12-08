@@ -291,11 +291,17 @@ int app_send(void)
 		 */
 		int idx = 0;
 
-		while (idx < APP_CONFIG_MAX_DEVICES) {
+		/* The BACKUP block (external power line) goes once per report, in the first
+		 * message it fits in; if no message has room for it, it leaves alone at the end.
+		 */
+		bool backup_pending = app_lrw_has_backup();
+
+		while (idx < APP_CONFIG_MAX_DEVICES || backup_pending) {
 			int next_idx = APP_CONFIG_MAX_DEVICES;
 			uint8_t packed_mask;
+			bool backup = backup_pending;
 
-			ret = app_lrw_encode_multi(&lrw_buf, idx, &next_idx, &packed_mask);
+			ret = app_lrw_encode_multi(&lrw_buf, idx, &next_idx, &packed_mask, &backup);
 			if (ret < 0) {
 				LOG_ERR("Failed to encode from device %d: %d", idx, ret);
 				if (next_idx <= idx) {
@@ -307,7 +313,7 @@ int app_send(void)
 
 			int packed = ret;
 
-			if (packed == 0) {
+			if (packed == 0 && !backup) {
 				break; /* nothing left to send */
 			}
 
@@ -317,10 +323,21 @@ int app_send(void)
 				LOG_ERR("Failed to send %d device(s) from index %d: %d", packed,
 					idx, ret);
 			} else {
-				LOG_INF("Sent message with %d device(s) (%zu bytes)", packed,
-					ctr_buf_get_used(&lrw_buf));
+				LOG_INF("Sent message with %d device(s)%s (%zu bytes)", packed,
+					backup ? " and BACKUP" : "", ctr_buf_get_used(&lrw_buf));
 				sent_count++;
 				drop_sent_lrw(packed_mask);
+			}
+
+			/* A failed BACKUP is not retried in this report: the next one carries
+			 * the current state anyway, and a BACKUP-only message must not loop.
+			 */
+			if (backup || packed == 0) {
+				backup_pending = false;
+			}
+
+			if (packed == 0) {
+				break; /* that was the BACKUP-only message */
 			}
 
 			if (next_idx <= idx) {
@@ -329,7 +346,7 @@ int app_send(void)
 
 			idx = next_idx;
 
-			if (idx < APP_CONFIG_MAX_DEVICES) {
+			if (idx < APP_CONFIG_MAX_DEVICES || backup_pending) {
 				LOG_DBG("Waiting 1s before the next message...");
 				k_sleep(K_SECONDS(1));
 			}
