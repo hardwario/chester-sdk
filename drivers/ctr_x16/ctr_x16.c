@@ -81,7 +81,9 @@ struct ctr_x16_data {
 	uint32_t transactions;
 	bool bridge_awake;
 
-	/* Transmit buffer of the TWIS (EasyDMA, in RAM), filled in the read request */
+	/* Snapshot of the map for a read, taken in the read request; the TWIS shim copies it into
+	 * its own DMA buffer
+	 */
 	uint8_t tx_buf[CTR_X16_MAP_SIZE];
 
 	struct i2c_target_config target_cfg;
@@ -793,3 +795,9 @@ DT_INST_FOREACH_STATUS_OKAY(CTR_X16_INIT)
 /* One TWIS instance is free on the nRF52840: one CHESTER-X16 per CHESTER */
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) <= 1,
 	     "Only one CHESTER-X16 (ctr_x16_a or ctr_x16_b) can be enabled");
+
+#if defined(CONFIG_I2C_NRFX_TWIS)
+/* A read offers the map from the read address to its end; the TWIS shim drops a longer one */
+BUILD_ASSERT(CONFIG_I2C_NRFX_TWIS_BUF_SIZE >= CTR_X16_MAP_SIZE,
+	     "CHESTER-X16: CONFIG_I2C_NRFX_TWIS_BUF_SIZE must hold the register map (256 bytes)");
+#endif

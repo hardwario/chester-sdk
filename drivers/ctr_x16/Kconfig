@@ -14,6 +14,11 @@ config CTR_X16
 
 if CTR_X16
 
+# The TWIS shim copies every read into its own DMA buffer and drops a read that does not fit; the
+# driver offers the register map from the read address to its end (up to 256 bytes)
+config I2C_NRFX_TWIS_BUF_SIZE
+	default 256
+
 config CTR_X16_POWER_POLICY
 	bool "Run the power policy of the DS28E17 bridge"
 	default y
