@@ -392,8 +392,11 @@ static int measure_vin(const struct device *dev, int *vin_voltage_mv)
 
 	valp = MAX(raw, 0);
 
+	/* Differential channel: the sign takes one bit of the 12-bit result, so the 2048 mV
+	 * reference spans 11 bits (1 LSB = 1 mV)
+	 */
 	ret = adc_raw_to_millivolts(adc_ref_internal(adc_dev), data->adc_channel_cfg.gain,
-				    data->adc_sequence.resolution, &valp);
+				    data->adc_sequence.resolution - 1, &valp);
 	if (ret) {
 		LOG_ERR("Call `adc_raw_to_millivolts` failed: %d", ret);
 		return ret;
