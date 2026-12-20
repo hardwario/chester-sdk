@@ -294,3 +294,12 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 			      POST_KERNEL, CONFIG_CTR_X17_INIT_PRIORITY, &ctr_x17_driver_api);
 
 DT_INST_FOREACH_STATUS_OKAY(CTR_X17_INIT)
+
+/* Both slots point at the 0x4a ADS1013 unless the application moves one module to 0x49 */
+#if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ctr_x17_a)) &&                                            \
+	DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ctr_x17_b))
+BUILD_ASSERT(!DT_SAME_NODE(DT_PHANDLE(DT_NODELABEL(ctr_x17_a), adc),
+			   DT_PHANDLE(DT_NODELABEL(ctr_x17_b), adc)),
+	     "CHESTER-X17 in both slots needs two ADS1013 addresses: cut S1 on the module in "
+	     "slot B and point ctr_x17_b at ctr_x17_ads1013_49 (see the ctr_x17_b shield)");
+#endif

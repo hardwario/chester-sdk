@@ -5,12 +5,15 @@
  */
 
 /*
- * CHESTER-X17 in slot A with its ADS1013 at 0x4a (S1 closed, as delivered). With S1 cut, point
- * the node at the second address in the application overlay:
+ * CHESTER-X17 in slot A with its ADS1013 at 0x4a (S1 closed, as delivered). With S1 cut and no
+ * CHESTER-X17 in slot B, point the node at the second address in the application overlay:
  *
  *   &ctr_x17_a { adc = <&ctr_x17_ads1013_49>; };
  *   &ctr_x17_ads1013_49 { status = "okay"; };
  *   &ctr_x17_ads1013_4a { status = "disabled"; };
+ *
+ * With a second CHESTER-X17 in slot B, the two modules need different addresses: see the
+ * ctr_x17_b shield.
  */
 
 &ctr_x17_a {
