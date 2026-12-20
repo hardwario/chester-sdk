@@ -1,0 +1,76 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+description: |
+  HARDWARIO CHESTER-X16 (1-Wire Slave Interface) Driver
+
+  A DS28E17 bridge makes the CHESTER a device on a host's 1-Wire bus. The bridge is an I2C
+  controller on a dedicated bus (SCL on GP0, SDA on GP1) where the CHESTER answers as a target
+  (TWIS) with a register map. SLEEP (GP2, falling edge) puts the bridge to sleep, WAKEUP (GP3,
+  rising edge) wakes it. An ADS1013 on the system I2C bus measures the +VIN terminal through a
+  330k / 22k divider (1/16).
+
+compatible: "hardwario,ctr-x16"
+
+include: base.yaml
+
+properties:
+
+  i2c-target:
+    type: phandle
+    required: true
+    description: |
+      TWIS bus node (compatible "nordic,nrf-twis") of the dedicated bus, with the pins of the
+      slot in its pinctrl states
+
+  target-address:
+    type: int
+    default: 0x12
+    description: I2C target address of the CHESTER on the dedicated bus
+
+  sleep-gpios:
+    type: phandle-array
+    required: true
+    description: DS28E17 SLEEP (GP2), active low - a falling edge puts the bridge to sleep
+
+  wakeup-gpios:
+    type: phandle-array
+    required: true
+    description: DS28E17 WAKEUP (GP3) - a rising edge wakes the bridge
+
+  wake-on-bus:
+    type: boolean
+    description: |
+      The wake-on-bus solder bridge of the module is closed: WAKEUP is joined to the 1-Wire side
+      of the level translator, the host's bus activity wakes the bridge and GP3 is used only as
+      an input. Without it (as delivered) the firmware drives WAKEUP.
+
+  adcs:
+    type: phandles
+    required: true
+    description: |
+      ADS1013 nodes that may measure +VIN, tried in this order at the first measurement
+      (0x4a as delivered, 0x49 with the address bridge cut)
+
+  sleep-timeout:
+    type: int
+    default: 1000
+    description: |
+      Time (in milliseconds) after the last transaction on the dedicated bus before the bridge is
+      put to sleep, when it runs on battery with wake-on-bus; 0 keeps it awake. The host can
+      change it through the command block of the register map.
+
+  vin-threshold:
+    type: int
+    default: 5000
+    description: +VIN voltage (in millivolts) from which the CHESTER counts as externally supplied
+
+  policy-interval:
+    type: int
+    default: 10000
+    description: |
+      Interval (in milliseconds) of the power policy: +VIN measurement, the status block and,
+      without wake-on-bus, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host

@@ -1,0 +1,33 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+/*
+ * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
+ * instance 1 (i2c1 / spi1). The ADS1013 is tried at 0x4a (as delivered) and then at 0x49 (address
+ * bridge cut). With the wake-on-bus solder bridge closed, add to the application overlay:
+ *
+ *   &ctr_x16_b { wake-on-bus; };
+ */
+
+&i2c1 {
+	compatible = "nordic,nrf-twis";
+	status = "okay";
+	pinctrl-0 = <&i2c1_x16_default_b>;
+	pinctrl-1 = <&i2c1_x16_sleep_b>;
+	pinctrl-names = "default", "sleep";
+};
+
+&ctr_x16_b {
+	status = "okay";
+};
+
+&ctr_x16_ads1013_4a {
+	status = "okay";
+};
+
+&ctr_x16_ads1013_49 {
+	status = "okay";
+};
