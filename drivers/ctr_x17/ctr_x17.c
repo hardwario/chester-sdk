@@ -28,9 +28,8 @@ LOG_MODULE_REGISTER(ctr_x17, CONFIG_CTR_X17_LOG_LEVEL);
 #define R_TOP_KOHM    180
 #define R_BOTTOM_KOHM 10
 
-/* ADS1013: 12-bit differential result, positive full scale */
-#define ADC_RESOLUTION 12
-#define ADC_RAW_MAX    ((1 << (ADC_RESOLUTION - 1)) - 1)
+/* ADS1013 channel (12-bit differential, see channel@0 of the ADC node): positive full scale */
+#define ADC_RAW_MAX 0x7ff
 
 /* 1 LSB = 1 mV at the ADC input */
 BUILD_ASSERT(CTR_X17_VIN_FULL_SCALE_MV ==
@@ -41,8 +40,7 @@ struct ctr_x17_config {
 	const struct gpio_dt_spec adc_en_spec;
 	const struct gpio_dt_spec pwr_on_spec;
 	const struct gpio_dt_spec en_12v_spec;
-	const struct device *adc_dev;
-	struct adc_channel_cfg adc_channel_cfg;
+	const struct adc_dt_spec adc_spec;
 	int output_12v_delay;
 	int adc_settle_time;
 	int vin_line_threshold;
@@ -197,15 +195,21 @@ static int setup_adc(const struct device *dev)
 		return 0;
 	}
 
-	if (!device_is_ready(get_config(dev)->adc_dev)) {
+	if (!adc_is_ready_dt(&get_config(dev)->adc_spec)) {
 		LOG_ERR("ADC not ready");
 		return -ENODEV;
 	}
 
-	/* The first bus access to the ADS1013: fails when it is missing or at the other address */
-	int ret = adc_channel_setup(get_config(dev)->adc_dev, &get_config(dev)->adc_channel_cfg);
+	int ret = adc_sequence_init_dt(&get_config(dev)->adc_spec, &get_data(dev)->adc_sequence);
 	if (ret) {
-		LOG_ERR("Call `adc_channel_setup` failed: %d", ret);
+		LOG_ERR("Call `adc_sequence_init_dt` failed: %d", ret);
+		return ret;
+	}
+
+	/* The first bus access to the ADS1013: fails when it is missing or at the other address */
+	ret = adc_channel_setup_dt(&get_config(dev)->adc_spec);
+	if (ret) {
+		LOG_ERR("Call `adc_channel_setup_dt` failed: %d", ret);
 		return ret;
 	}
 
@@ -241,13 +245,13 @@ static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_m
 
 	k_msleep(get_config(dev)->adc_settle_time);
 
-	ret = adc_read(get_config(dev)->adc_dev, &get_data(dev)->adc_sequence);
+	ret = adc_read_dt(&get_config(dev)->adc_spec, &get_data(dev)->adc_sequence);
 
 	/* Disconnect the divider whatever the result of the measurement */
 	res = set_pin(&get_config(dev)->adc_en_spec, false);
 
 	if (ret) {
-		LOG_ERR("Call `adc_read` failed: %d", ret);
+		LOG_ERR("Call `adc_read_dt` failed: %d", ret);
 		k_mutex_unlock(&get_data(dev)->lock);
 		return ret;
 	}
@@ -260,12 +264,10 @@ static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_m
 	int16_t raw = get_data(dev)->adc_buf[0];
 	int32_t valp = raw;
 
-	/* Differential channel: the sign takes one bit of the 12-bit result (1 LSB = 1 mV) */
-	ret = adc_raw_to_millivolts(adc_ref_internal(get_config(dev)->adc_dev),
-				    get_config(dev)->adc_channel_cfg.gain, ADC_RESOLUTION - 1,
-				    &valp);
+	/* Takes the sign bit off the resolution of the differential channel (1 LSB = 1 mV) */
+	ret = adc_raw_to_millivolts_dt(&get_config(dev)->adc_spec, &valp);
 	if (ret) {
-		LOG_ERR("Call `adc_raw_to_millivolts` failed: %d", ret);
+		LOG_ERR("Call `adc_raw_to_millivolts_dt` failed: %d", ret);
 		k_mutex_unlock(&get_data(dev)->lock);
 		return ret;
 	}
@@ -313,7 +315,7 @@ static int ctr_x17_init(const struct device *dev)
 
 #undef SETUP_OUTPUT
 
-	/* The ADC is set up by the first measurement */
+	/* The ADC channel and sequence are set up by the first measurement */
 	get_data(dev)->adc_sequence.buffer = get_data(dev)->adc_buf;
 	get_data(dev)->adc_sequence.buffer_size = sizeof(get_data(dev)->adc_buf);
 
@@ -326,9 +328,6 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 	.get_vin_voltage = ctr_x17_get_vin_voltage_,
 };
 
-/* ADS1013: no multiplexer and no PGA - differential AIN0-AIN1 (AIN1 is grounded on the module),
- * gain 1, internal reference (full scale 2.048 V)
- */
 #define CTR_X17_INIT(n)                                                                            \
 	BUILD_ASSERT(DT_INST_PROP(n, vin_line_threshold) < DT_INST_PROP(n, vin_valid_min) &&       \
 			     DT_INST_PROP(n, vin_valid_min) < DT_INST_PROP(n, vin_valid_max),      \
@@ -337,21 +336,14 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 		.adc_en_spec = GPIO_DT_SPEC_INST_GET(n, adc_en_gpios),                             \
 		.pwr_on_spec = GPIO_DT_SPEC_INST_GET(n, pwr_on_gpios),                             \
 		.en_12v_spec = GPIO_DT_SPEC_INST_GET(n, en_12v_gpios),                             \
-		.adc_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, adc)),                                 \
-		.adc_channel_cfg = {.gain = ADC_GAIN_1,                                            \
-				    .reference = ADC_REF_INTERNAL,                                 \
-				    .acquisition_time = ADC_ACQ_TIME_DEFAULT,                      \
-				    .channel_id = 0,                                               \
-				    .differential = 1},                                            \
+		.adc_spec = ADC_DT_SPEC_INST_GET(n),                                               \
 		.output_12v_delay = DT_INST_PROP(n, output_12v_delay),                             \
 		.adc_settle_time = DT_INST_PROP(n, adc_settle_time),                               \
 		.vin_line_threshold = DT_INST_PROP(n, vin_line_threshold),                         \
 		.vin_valid_min = DT_INST_PROP(n, vin_valid_min),                                   \
 		.vin_valid_max = DT_INST_PROP(n, vin_valid_max),                                   \
 	};                                                                                         \
-	static struct ctr_x17_data inst_##n##_data = {                                             \
-		.adc_sequence = {.channels = BIT(0), .resolution = ADC_RESOLUTION},                \
-	};                                                                                         \
+	static struct ctr_x17_data inst_##n##_data;                                                \
 	DEVICE_DT_INST_DEFINE(n, ctr_x17_init, NULL, &inst_##n##_data, &inst_##n##_config,         \
 			      POST_KERNEL, CONFIG_CTR_X17_INIT_PRIORITY, &ctr_x17_driver_api);
 
@@ -360,8 +352,9 @@ DT_INST_FOREACH_STATUS_OKAY(CTR_X17_INIT)
 /* Both slots point at the 0x4a ADS1013 unless the application moves one module to 0x49 */
 #if DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ctr_x17_a)) &&                                            \
 	DT_NODE_HAS_STATUS_OKAY(DT_NODELABEL(ctr_x17_b))
-BUILD_ASSERT(!DT_SAME_NODE(DT_PHANDLE(DT_NODELABEL(ctr_x17_a), adc),
-			   DT_PHANDLE(DT_NODELABEL(ctr_x17_b), adc)),
+BUILD_ASSERT(!DT_SAME_NODE(DT_IO_CHANNELS_CTLR(DT_NODELABEL(ctr_x17_a)),
+			   DT_IO_CHANNELS_CTLR(DT_NODELABEL(ctr_x17_b))),
 	     "CHESTER-X17 in both slots needs two ADS1013 addresses: cut S1 on the module in "
-	     "slot B and point ctr_x17_b at ctr_x17_ads1013_49 (see the ctr_x17_b shield)");
+	     "slot B and point the io-channels of ctr_x17_b at ctr_x17_ads1013_49 (see the "
+	     "ctr_x17_b shield)");
 #endif

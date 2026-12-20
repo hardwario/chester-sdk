@@ -34,12 +34,11 @@ properties:
     required: true
     description: 12 V output enable (EN_12V, GP2) - load switch of the 12 V boost converter
 
-  adc:
-    type: phandle
+  io-channels:
     required: true
     description: |
-      ADS1013 that measures VIN behind the input diode. Its I2C address is 0x4a with the S1
-      solder bridge closed (default) and 0x49 with S1 cut.
+      Channel 0 of the ADS1013 that measures VIN behind the input diode: ctr_x17_ads1013_4a with
+      the S1 solder bridge closed (default), ctr_x17_ads1013_49 with S1 cut.
 
   output-12v-delay:
     type: int
