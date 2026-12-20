@@ -1,0 +1,30 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+config CTR_X17
+	bool "HARDWARIO CHESTER-X17 (DC/DC Converter w/ Switchable 5 V and 12 V Outputs) Driver"
+	select GPIO
+	select I2C
+	select ADC
+
+if CTR_X17
+
+config CTR_X17_SHELL
+	bool "CTR_X17_SHELL"
+	depends on SHELL
+	default y
+
+config CTR_X17_INIT_PRIORITY
+	int "Init priority"
+	default 99
+	help
+	  Device driver initialization priority.
+
+module = CTR_X17
+module-str = ctr_x17
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # CTR_X17

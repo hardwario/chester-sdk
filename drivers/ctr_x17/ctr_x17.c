@@ -1,0 +1,297 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+/* CHESTER includes */
+#include <chester/drivers/ctr_x17.h>
+
+/* Zephyr includes */
+#include <zephyr/device.h>
+#include <zephyr/devicetree.h>
+#include <zephyr/drivers/adc.h>
+#include <zephyr/drivers/gpio.h>
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+
+/* Standard includes */
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+
+#define DT_DRV_COMPAT hardwario_ctr_x17
+
+LOG_MODULE_REGISTER(ctr_x17, CONFIG_CTR_X17_LOG_LEVEL);
+
+/* Input divider R3 (top) / R4 (bottom), both 0.1 % (hardware v1-rc2) */
+#define R_TOP_KOHM    180
+#define R_BOTTOM_KOHM 10
+
+/* ADS1013: 12-bit differential result, positive full scale */
+#define ADC_RESOLUTION 12
+#define ADC_RAW_MAX    ((1 << (ADC_RESOLUTION - 1)) - 1)
+
+struct ctr_x17_config {
+	const struct gpio_dt_spec adc_en_spec;
+	const struct gpio_dt_spec pwr_on_spec;
+	const struct gpio_dt_spec en_12v_spec;
+	const struct device *adc_dev;
+	struct adc_channel_cfg adc_channel_cfg;
+	int output_12v_delay;
+	int adc_settle_time;
+};
+
+struct ctr_x17_data {
+	struct k_mutex lock;
+	struct adc_sequence adc_sequence;
+	int16_t adc_buf[1];
+	bool is_on_5v;
+	bool is_on_12v;
+};
+
+static inline const struct ctr_x17_config *get_config(const struct device *dev)
+{
+	return dev->config;
+}
+
+static inline struct ctr_x17_data *get_data(const struct device *dev)
+{
+	return dev->data;
+}
+
+static int set_pin(const struct gpio_dt_spec *spec, bool is_on)
+{
+	int ret = gpio_pin_set_dt(spec, is_on ? 1 : 0);
+	if (ret) {
+		LOG_ERR("Call `gpio_pin_set_dt` failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int set_5v(const struct device *dev, bool is_on)
+{
+	int ret = set_pin(&get_config(dev)->pwr_on_spec, is_on);
+	if (ret) {
+		return ret;
+	}
+
+	get_data(dev)->is_on_5v = is_on;
+
+	return 0;
+}
+
+static int set_12v(const struct device *dev, bool is_on)
+{
+	int ret = set_pin(&get_config(dev)->en_12v_spec, is_on);
+	if (ret) {
+		return ret;
+	}
+
+	get_data(dev)->is_on_12v = is_on;
+
+	return 0;
+}
+
+static int ctr_x17_set_output_(const struct device *dev, enum ctr_x17_output output, bool is_on)
+{
+	int ret = 0;
+
+	k_mutex_lock(&get_data(dev)->lock, K_FOREVER);
+
+	switch (output) {
+	case CTR_X17_OUTPUT_5V:
+		if (!is_on && get_data(dev)->is_on_12v) {
+			/* The 12 V converter is fed from the 5 V rail: switch it off first */
+			ret = set_12v(dev, false);
+			if (ret) {
+				break;
+			}
+		}
+
+		ret = set_5v(dev, is_on);
+		break;
+
+	case CTR_X17_OUTPUT_12V:
+		if (is_on && !get_data(dev)->is_on_5v) {
+			ret = set_5v(dev, true);
+			if (ret) {
+				break;
+			}
+
+			/* Let the 5 V rail come up before its second load switch opens */
+			k_msleep(get_config(dev)->output_12v_delay);
+		}
+
+		ret = set_12v(dev, is_on);
+		break;
+
+	default:
+		LOG_ERR("Unknown output: %d", output);
+		ret = -EINVAL;
+		break;
+	}
+
+	k_mutex_unlock(&get_data(dev)->lock);
+
+	return ret;
+}
+
+static int ctr_x17_get_output_(const struct device *dev, enum ctr_x17_output output, bool *is_on)
+{
+	int ret = 0;
+
+	k_mutex_lock(&get_data(dev)->lock, K_FOREVER);
+
+	switch (output) {
+	case CTR_X17_OUTPUT_5V:
+		*is_on = get_data(dev)->is_on_5v;
+		break;
+	case CTR_X17_OUTPUT_12V:
+		*is_on = get_data(dev)->is_on_12v;
+		break;
+	default:
+		LOG_ERR("Unknown output: %d", output);
+		ret = -EINVAL;
+		break;
+	}
+
+	k_mutex_unlock(&get_data(dev)->lock);
+
+	return ret;
+}
+
+static int ctr_x17_get_line_voltage_(const struct device *dev, int *line_voltage_mv)
+{
+	int ret;
+	int res;
+
+	k_mutex_lock(&get_data(dev)->lock, K_FOREVER);
+
+	ret = set_pin(&get_config(dev)->adc_en_spec, true);
+	if (ret) {
+		k_mutex_unlock(&get_data(dev)->lock);
+		return ret;
+	}
+
+	k_msleep(get_config(dev)->adc_settle_time);
+
+	ret = adc_read(get_config(dev)->adc_dev, &get_data(dev)->adc_sequence);
+
+	/* Disconnect the divider whatever the result of the measurement */
+	res = set_pin(&get_config(dev)->adc_en_spec, false);
+
+	if (ret) {
+		LOG_ERR("Call `adc_read` failed: %d", ret);
+		k_mutex_unlock(&get_data(dev)->lock);
+		return ret;
+	}
+
+	if (res) {
+		k_mutex_unlock(&get_data(dev)->lock);
+		return res;
+	}
+
+	int16_t raw = get_data(dev)->adc_buf[0];
+	int32_t valp = raw;
+
+	ret = adc_raw_to_millivolts(adc_ref_internal(get_config(dev)->adc_dev),
+				    get_config(dev)->adc_channel_cfg.gain,
+				    get_data(dev)->adc_sequence.resolution, &valp);
+	if (ret) {
+		LOG_ERR("Call `adc_raw_to_millivolts` failed: %d", ret);
+		k_mutex_unlock(&get_data(dev)->lock);
+		return ret;
+	}
+
+	*line_voltage_mv = valp * (R_TOP_KOHM + R_BOTTOM_KOHM) / R_BOTTOM_KOHM;
+
+	k_mutex_unlock(&get_data(dev)->lock);
+
+	if (raw >= ADC_RAW_MAX) {
+		LOG_WRN("Input at or above the measurement range (%d mV)", *line_voltage_mv);
+		return -ERANGE;
+	}
+
+	return 0;
+}
+
+static int ctr_x17_init(const struct device *dev)
+{
+	int ret;
+
+	LOG_INF("System initialization");
+
+	k_mutex_init(&get_data(dev)->lock);
+
+#define SETUP_OUTPUT(name)                                                                         \
+	do {                                                                                       \
+		if (!gpio_is_ready_dt(&get_config(dev)->name##_spec)) {                            \
+			LOG_ERR("Device not ready");                                               \
+			return -ENODEV;                                                            \
+		}                                                                                  \
+		ret = gpio_pin_configure_dt(&get_config(dev)->name##_spec, GPIO_OUTPUT_INACTIVE);  \
+		if (ret) {                                                                         \
+			LOG_ERR("Call `gpio_pin_configure_dt` failed: %d", ret);                   \
+			return ret;                                                                \
+		}                                                                                  \
+	} while (0)
+
+	/* Both outputs off and the divider disconnected until the application asks */
+	SETUP_OUTPUT(en_12v);
+	SETUP_OUTPUT(pwr_on);
+	SETUP_OUTPUT(adc_en);
+
+#undef SETUP_OUTPUT
+
+	get_data(dev)->adc_sequence.buffer = get_data(dev)->adc_buf;
+	get_data(dev)->adc_sequence.buffer_size = sizeof(get_data(dev)->adc_buf);
+
+	if (!device_is_ready(get_config(dev)->adc_dev)) {
+		LOG_ERR("ADC not ready");
+		return -ENODEV;
+	}
+
+	ret = adc_channel_setup(get_config(dev)->adc_dev, &get_config(dev)->adc_channel_cfg);
+	if (ret) {
+		LOG_ERR("Call `adc_channel_setup` failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static const struct ctr_x17_driver_api ctr_x17_driver_api = {
+	.set_output = ctr_x17_set_output_,
+	.get_output = ctr_x17_get_output_,
+	.get_line_voltage = ctr_x17_get_line_voltage_,
+};
+
+/* ADS1013: no multiplexer and no PGA - differential AIN0-AIN1 (AIN1 is grounded on the module),
+ * gain 1, internal reference (full scale 2.048 V)
+ */
+#define CTR_X17_INIT(n)                                                                            \
+	static const struct ctr_x17_config inst_##n##_config = {                                   \
+		.adc_en_spec = GPIO_DT_SPEC_INST_GET(n, adc_en_gpios),                             \
+		.pwr_on_spec = GPIO_DT_SPEC_INST_GET(n, pwr_on_gpios),                             \
+		.en_12v_spec = GPIO_DT_SPEC_INST_GET(n, en_12v_gpios),                             \
+		.adc_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, adc)),                                 \
+		.adc_channel_cfg = {.gain = ADC_GAIN_1,                                            \
+				    .reference = ADC_REF_INTERNAL,                                 \
+				    .acquisition_time = ADC_ACQ_TIME_DEFAULT,                      \
+				    .channel_id = 0,                                               \
+				    .differential = 1,                                             \
+				    .input_positive = 0,                                           \
+				    .input_negative = 1},                                          \
+		.output_12v_delay = DT_INST_PROP(n, output_12v_delay),                             \
+		.adc_settle_time = DT_INST_PROP(n, adc_settle_time),                               \
+	};                                                                                         \
+	static struct ctr_x17_data inst_##n##_data = {                                             \
+		.adc_sequence = {.channels = BIT(0), .resolution = ADC_RESOLUTION},                \
+	};                                                                                         \
+	DEVICE_DT_INST_DEFINE(n, ctr_x17_init, NULL, &inst_##n##_data, &inst_##n##_config,         \
+			      POST_KERNEL, CONFIG_CTR_X17_INIT_PRIORITY, &ctr_x17_driver_api);
+
+DT_INST_FOREACH_STATUS_OKAY(CTR_X17_INIT)

@@ -1,0 +1,22 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+/*
+ * CHESTER-X17 in slot B with its ADS1013 at 0x4a (S1 closed, as delivered). With S1 cut, point
+ * the node at the second address in the application overlay:
+ *
+ *   &ctr_x17_b { adc = <&ctr_x17_ads1013_49>; };
+ *   &ctr_x17_ads1013_49 { status = "okay"; };
+ *   &ctr_x17_ads1013_4a { status = "disabled"; };
+ */
+
+&ctr_x17_b {
+	status = "okay";
+};
+
+&ctr_x17_ads1013_4a {
+	status = "okay";
+};

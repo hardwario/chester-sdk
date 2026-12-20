@@ -1,0 +1,12 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+if SHIELD_CTR_X17_B
+
+config CTR_X17
+	default y
+
+endif # SHIELD_CTR_X17_B
