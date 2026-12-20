@@ -19,6 +19,7 @@
 #include <zephyr/drivers/i2c.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/pm/device_runtime.h>
 #include <zephyr/spinlock.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
@@ -862,6 +863,16 @@ static int ctr_x16_init(const struct device *dev)
 	ret = i2c_target_register(config->i2c_target_dev, &data->target_cfg);
 	if (ret) {
 		LOG_ERR("Call `i2c_target_register` failed: %d", ret);
+		return ret;
+	}
+
+	/* With CONFIG_PM_DEVICE_RUNTIME the TWIS starts suspended (i2c1 is marked
+	 * zephyr,pm-device-runtime-auto) and would never answer: the target must stay ready for the
+	 * bridge at any time. Without runtime PM this is a no-op.
+	 */
+	ret = pm_device_runtime_get(config->i2c_target_dev);
+	if (ret) {
+		LOG_ERR("Call `pm_device_runtime_get` failed: %d", ret);
 		return ret;
 	}
 
