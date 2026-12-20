@@ -197,9 +197,10 @@ static int ctr_x17_get_line_voltage_(const struct device *dev, int *line_voltage
 	int16_t raw = get_data(dev)->adc_buf[0];
 	int32_t valp = raw;
 
+	/* Differential channel: the sign takes one bit of the 12-bit result (1 LSB = 1 mV) */
 	ret = adc_raw_to_millivolts(adc_ref_internal(get_config(dev)->adc_dev),
-				    get_config(dev)->adc_channel_cfg.gain,
-				    get_data(dev)->adc_sequence.resolution, &valp);
+				    get_config(dev)->adc_channel_cfg.gain, ADC_RESOLUTION - 1,
+				    &valp);
 	if (ret) {
 		LOG_ERR("Call `adc_raw_to_millivolts` failed: %d", ret);
 		k_mutex_unlock(&get_data(dev)->lock);
