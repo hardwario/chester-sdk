@@ -283,9 +283,7 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 				    .reference = ADC_REF_INTERNAL,                                 \
 				    .acquisition_time = ADC_ACQ_TIME_DEFAULT,                      \
 				    .channel_id = 0,                                               \
-				    .differential = 1,                                             \
-				    .input_positive = 0,                                           \
-				    .input_negative = 1},                                          \
+				    .differential = 1},                                            \
 		.output_12v_delay = DT_INST_PROP(n, output_12v_delay),                             \
 		.adc_settle_time = DT_INST_PROP(n, adc_settle_time),                               \
 	};                                                                                         \
