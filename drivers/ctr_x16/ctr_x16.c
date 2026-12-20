@@ -47,6 +47,11 @@ LOG_MODULE_REGISTER(ctr_x16, CONFIG_CTR_X16_LOG_LEVEL);
 #define PULSE_US       10
 #define WAKEUP_TIME_US 500
 
+/* After a WAKEUP pulse through the pull-up, R9 (330k) needs 10-14 us (330k x 25-35 pF) to pull
+ * GP3 below VIL again: read GP3 for the S1 detection before a pulse or at least 5 tau after it
+ */
+#define GP3_SETTLE_US 60
+
 /* Delay of the first run of the power policy after start */
 #define POLICY_FIRST_RUN_MS 100
 
@@ -57,7 +62,6 @@ struct ctr_x16_config {
 	uint16_t target_address;
 	const struct gpio_dt_spec sleep_spec;
 	const struct gpio_dt_spec wakeup_spec;
-	bool wake_on_bus;
 	const struct device *const *adc_devs;
 	size_t adc_count;
 	int sleep_timeout;
@@ -103,6 +107,9 @@ struct ctr_x16_data {
 	enum ctr_x16_power_source power_source;
 	int vin_voltage_mv;
 	bool identity_done;
+
+	/* S1 (wake on bus activity) seen closed on GP3; latched, never cleared */
+	bool s1_closed;
 };
 
 static inline const struct ctr_x16_config *get_config(const struct device *dev)
@@ -145,7 +152,7 @@ static int get_sleep_timeout(struct ctr_x16_data *data)
 
 static bool policy_sleeps(const struct device *dev)
 {
-	if (!IS_ENABLED(CONFIG_CTR_X16_POWER_POLICY) || !get_config(dev)->wake_on_bus) {
+	if (!IS_ENABLED(CONFIG_CTR_X16_POWER_POLICY) || !get_data(dev)->s1_closed) {
 		return false;
 	}
 
@@ -251,6 +258,7 @@ static const struct i2c_target_callbacks target_callbacks = {
 	.buf_read_requested = on_buf_read_requested,
 };
 
+/* Push-pull pulse, for SLEEP only: never for GP3, which is part of the host's bus with S1 closed */
 static int pulse(const struct gpio_dt_spec *spec)
 {
 	int ret = gpio_pin_set_dt(spec, 1);
@@ -277,15 +285,68 @@ static void set_bridge_awake(struct ctr_x16_data *data, bool is_awake)
 	k_spin_unlock(&data->map_lock, key);
 }
 
+/* WAKEUP rising edge through the internal pull-up (about 13k against R9 330k: 0.96 x VDD). GP3 is
+ * never driven and never pulled down: should S1 be closed after all, the pull-up only sits beside
+ * the 2k2 of the bridge side of the bus (1.88k, inside the DS28E17 pull-up range).
+ */
+static int pulse_wakeup(const struct gpio_dt_spec *spec)
+{
+	int ret = gpio_pin_configure_dt(spec, GPIO_INPUT | GPIO_PULL_UP);
+	if (ret) {
+		LOG_ERR("Call `gpio_pin_configure_dt` failed: %d", ret);
+		return ret;
+	}
+
+	k_busy_wait(PULSE_US);
+
+	ret = gpio_pin_configure_dt(spec, GPIO_INPUT);
+	if (ret) {
+		LOG_ERR("Call `gpio_pin_configure_dt` failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+/* Called with the lock held. GP3 is a plain input in both S1 states: with S1 open R9 holds it
+ * low, with S1 closed it is joined to the bridge side of the host's bus, which R5 (2k2) holds
+ * high while the bus idles. So a high reading means S1 is closed and latches it for good; a low
+ * reading proves nothing, because the host's bus may be low at that moment. Read it only before
+ * a WAKEUP pulse or GP3_SETTLE_US after one (callers keep WAKEUP_TIME_US after every pulse).
+ */
+static void detect_s1(const struct device *dev)
+{
+	struct ctr_x16_data *data = get_data(dev);
+
+	if (data->s1_closed) {
+		return;
+	}
+
+	int ret = gpio_pin_get_dt(&get_config(dev)->wakeup_spec);
+	if (ret < 0) {
+		LOG_ERR("Call `gpio_pin_get_dt` failed: %d", ret);
+		return;
+	}
+
+	if (ret) {
+		data->s1_closed = true;
+		LOG_INF("S1 closed: the bridge wakes on bus activity");
+	}
+}
+
 /* Called with the lock held */
 static int do_wake(const struct device *dev)
 {
-	if (get_config(dev)->wake_on_bus) {
+	BUILD_ASSERT(WAKEUP_TIME_US >= GP3_SETTLE_US, "GP3 must settle before the next detection");
+
+	detect_s1(dev);
+
+	if (get_data(dev)->s1_closed) {
 		/* WAKEUP is joined to the host's bus: only the host wakes the bridge */
 		return -ENOTSUP;
 	}
 
-	int ret = pulse(&get_config(dev)->wakeup_spec);
+	int ret = pulse_wakeup(&get_config(dev)->wakeup_spec);
 	if (ret) {
 		return ret;
 	}
@@ -471,31 +532,32 @@ static void policy_work_handler(struct k_work *work)
 
 	(void)measure_vin(dev, &vin_voltage_mv);
 
-	bool sleeps = policy_sleeps(dev);
-
-	if (config->wake_on_bus) {
-		flags |= CTR_X16_BRIDGE_FLAG_WAKE_ON_BUS;
-	}
-
-	if (sleeps) {
-		flags |= CTR_X16_BRIDGE_FLAG_SLEEPS;
-	}
-
-	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
-	data->map[CTR_X16_REG_BRIDGE_FLAGS] = flags;
-	k_spin_unlock(&data->map_lock, key);
+	detect_s1(dev);
 
 	if (IS_ENABLED(CONFIG_CTR_X16_POWER_POLICY)) {
-		if (sleeps) {
+		if (policy_sleeps(dev)) {
 			/* The sleep work puts the bridge to sleep after the timeout */
 			k_work_reschedule(&data->sleep_work, K_NO_WAIT);
-		} else if (!config->wake_on_bus) {
+		} else if (!data->s1_closed) {
 			/* Keep the bridge awake, also after an Enable Sleep Mode of the host; a
 			 * rising edge is ignored while the bridge is awake
 			 */
 			(void)do_wake(dev);
 		}
 	}
+
+	/* After the wake: it may have seen S1 closed */
+	if (data->s1_closed) {
+		flags |= CTR_X16_BRIDGE_FLAG_WAKE_ON_BUS;
+	}
+
+	if (policy_sleeps(dev)) {
+		flags |= CTR_X16_BRIDGE_FLAG_SLEEPS;
+	}
+
+	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
+	data->map[CTR_X16_REG_BRIDGE_FLAGS] = flags;
+	k_spin_unlock(&data->map_lock, key);
 
 	k_mutex_unlock(&data->lock);
 
@@ -632,7 +694,7 @@ static int ctr_x16_get_status_(const struct device *dev, struct ctr_x16_status *
 
 	status->power_source = data->power_source;
 	status->vin_voltage_mv = data->vin_voltage_mv;
-	status->wake_on_bus = get_config(dev)->wake_on_bus;
+	status->wake_on_bus = data->s1_closed;
 
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
 	status->bridge_awake = data->bridge_awake;
@@ -720,13 +782,16 @@ static int ctr_x16_init(const struct device *dev)
 		return ret;
 	}
 
-	/* With wake-on-bus WAKEUP sees the host's bus: never drive it */
-	ret = gpio_pin_configure_dt(&config->wakeup_spec,
-				    config->wake_on_bus ? GPIO_INPUT : GPIO_OUTPUT_INACTIVE);
+	/* GP3 is a plain input whatever S1 is: with S1 closed it is part of the host's bus, and an
+	 * output would hold the bus low or hide it from the bridge
+	 */
+	ret = gpio_pin_configure_dt(&config->wakeup_spec, GPIO_INPUT);
 	if (ret) {
 		LOG_ERR("Call `gpio_pin_configure_dt` failed: %d", ret);
 		return ret;
 	}
+
+	detect_s1(dev);
 
 	if (!device_is_ready(config->i2c_target_dev)) {
 		LOG_ERR("I2C target bus not ready");
@@ -772,7 +837,6 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 		.target_address = DT_INST_PROP(n, target_address),                                 \
 		.sleep_spec = GPIO_DT_SPEC_INST_GET(n, sleep_gpios),                               \
 		.wakeup_spec = GPIO_DT_SPEC_INST_GET(n, wakeup_gpios),                             \
-		.wake_on_bus = DT_INST_PROP(n, wake_on_bus),                                       \
 		.adc_devs = inst_##n##_adc_devs,                                                   \
 		.adc_count = ARRAY_SIZE(inst_##n##_adc_devs),                                      \
 		.sleep_timeout = DT_INST_PROP(n, sleep_timeout),                                   \

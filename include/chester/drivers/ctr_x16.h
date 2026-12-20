@@ -82,14 +82,14 @@ extern "C" {
 #define CTR_X16_MEAS_DATA_MAX     (0x80 - CTR_X16_REG_MEAS_DATA)
 
 /* Command block (written by the host) */
-/** u16: sleep timeout of the bridge in milliseconds on battery with wake-on-bus; 0 = awake */
+/** u16: sleep timeout of the bridge in milliseconds on battery with S1 closed; 0 = awake */
 #define CTR_X16_REG_SLEEP_TIMEOUT 0x80
 /** u8: write non-zero to ask the application for a measurement; reads 1 until it is handled */
 #define CTR_X16_REG_MEAS_REQUEST  0x82
 
-/** Bridge flag: the wake-on-bus solder bridge is closed (devicetree `wake-on-bus`) */
+/** Bridge flag: S1 is closed (seen on GP3), the host's bus activity wakes the bridge */
 #define CTR_X16_BRIDGE_FLAG_WAKE_ON_BUS BIT(0)
-/** Bridge flag: the bridge is put to sleep after the sleep timeout (battery and wake-on-bus) */
+/** Bridge flag: the bridge is put to sleep after the sleep timeout (battery and S1 closed) */
 #define CTR_X16_BRIDGE_FLAG_SLEEPS      BIT(1)
 
 /** Error flag: no ADS1013 answered */
@@ -117,7 +117,7 @@ struct ctr_x16_status {
 	int vin_voltage_mv;
 	/** The bridge is (as far as the driver knows) awake */
 	bool bridge_awake;
-	/** The wake-on-bus solder bridge is closed */
+	/** S1 is closed (seen on GP3): the host's bus activity wakes the bridge */
 	bool wake_on_bus;
 	/** Current sleep timeout in milliseconds */
 	int sleep_timeout_ms;
@@ -243,8 +243,12 @@ static inline int ctr_x16_get_status(const struct device *dev, struct ctr_x16_st
 /**
  * @brief Wake the bridge with a rising edge on WAKEUP.
  *
+ * The edge comes from the internal pull-up of GP3, which is never driven. GP3 is read first: when
+ * it reads high, S1 is closed and the call returns -ENOTSUP.
+ *
  * @retval 0 on success
- * @retval -ENOTSUP with wake-on-bus, where WAKEUP belongs to the host's bus
+ * @retval -ENOTSUP when S1 is closed: WAKEUP is part of the host's bus, only the host wakes the
+ *         bridge
  */
 static inline int ctr_x16_wake(const struct device *dev)
 {
@@ -256,8 +260,8 @@ static inline int ctr_x16_wake(const struct device *dev)
 /**
  * @brief Put the bridge to sleep with a falling edge on SLEEP.
  *
- * Without wake-on-bus the power policy wakes the bridge again at its next run, unless the
- * application has disabled the policy (CONFIG_CTR_X16_POWER_POLICY).
+ * With S1 open the power policy wakes the bridge again at its next run, unless the application
+ * has disabled the policy (CONFIG_CTR_X16_POWER_POLICY).
  *
  * @retval 0 on success
  */

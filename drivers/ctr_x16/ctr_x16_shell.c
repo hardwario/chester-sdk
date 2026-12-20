@@ -71,7 +71,8 @@ static int cmd_status(const struct shell *shell, size_t argc, char **argv)
 	shell_print(shell, "power source: %s", power_source_str(status.power_source));
 	shell_print(shell, "vin voltage: %d millivolts", status.vin_voltage_mv);
 	shell_print(shell, "bridge: %s", status.bridge_awake ? "awake" : "asleep");
-	shell_print(shell, "wake-on-bus: %s", status.wake_on_bus ? "yes" : "no");
+	shell_print(shell, "s1 (wake on bus): %s",
+		    status.wake_on_bus ? "closed" : "not seen closed");
 	shell_print(shell, "sleep timeout: %d milliseconds", status.sleep_timeout_ms);
 	shell_print(shell, "transactions: %u", status.transactions);
 
@@ -126,7 +127,7 @@ static int cmd_wake(const struct shell *shell, size_t argc, char **argv)
 
 	ret = ctr_x16_wake(dev);
 	if (ret == -ENOTSUP) {
-		shell_error(shell, "wake-on-bus: only the host wakes the bridge");
+		shell_error(shell, "s1 closed: only the host's bus wakes the bridge");
 		return ret;
 	}
 

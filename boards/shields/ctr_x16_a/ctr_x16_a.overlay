@@ -7,9 +7,12 @@
 /*
  * CHESTER-X16 in slot A. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
  * instance 1 (i2c1 / spi1). The ADS1013 is tried at 0x4a (as delivered) and then at 0x49 (address
- * bridge cut). With the wake-on-bus solder bridge closed, add to the application overlay:
+ * bridge cut).
  *
- *   &ctr_x16_a { wake-on-bus; };
+ * The driver keeps GP3 (WAKEUP) an input and detects the solder bridge S1 (wake on bus activity)
+ * from it, so no overlay is needed for S1. With S1 closed GP3 is part of the host's 1-Wire bus:
+ * the ctr_gpio channels a0-a3 of this slot must stay unused, and no other code (the GPIO
+ * shell included) may make a GP pin of this slot an output.
  */
 
 &i2c1 {

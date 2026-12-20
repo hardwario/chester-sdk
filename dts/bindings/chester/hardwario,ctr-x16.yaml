@@ -39,14 +39,11 @@ properties:
   wakeup-gpios:
     type: phandle-array
     required: true
-    description: DS28E17 WAKEUP (GP3) - a rising edge wakes the bridge
-
-  wake-on-bus:
-    type: boolean
     description: |
-      The wake-on-bus solder bridge of the module is closed: WAKEUP is joined to the 1-Wire side
-      of the level translator, the host's bus activity wakes the bridge and GP3 is used only as
-      an input. Without it (as delivered) the firmware drives WAKEUP.
+      DS28E17 WAKEUP (GP3) - a rising edge wakes the bridge. The driver keeps GP3 an input: with
+      the solder bridge S1 closed it is joined to the bridge side of the host's 1-Wire bus, which
+      wakes the bridge, and the driver detects that from GP3 reading high. With S1 open (as
+      delivered) the driver wakes the bridge with a pulse of the internal pull-up.
 
   adcs:
     type: phandles
@@ -60,7 +57,7 @@ properties:
     default: 1000
     description: |
       Time (in milliseconds) after the last transaction on the dedicated bus before the bridge is
-      put to sleep, when it runs on battery with wake-on-bus; 0 keeps it awake. The host can
+      put to sleep, when it runs on battery with S1 closed; 0 keeps it awake. The host can
       change it through the command block of the register map.
 
   vin-threshold:
@@ -73,4 +70,4 @@ properties:
     default: 10000
     description: |
       Interval (in milliseconds) of the power policy: +VIN measurement, the status block and,
-      without wake-on-bus, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host
+      with S1 open, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host
