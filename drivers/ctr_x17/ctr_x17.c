@@ -46,6 +46,7 @@ struct ctr_x17_data {
 	struct k_mutex lock;
 	struct adc_sequence adc_sequence;
 	int16_t adc_buf[1];
+	bool is_adc_ready;
 	bool is_on_5v;
 	bool is_on_12v;
 };
@@ -163,12 +164,43 @@ static int ctr_x17_get_output_(const struct device *dev, enum ctr_x17_output out
 	return ret;
 }
 
+/* Called with the lock held */
+static int setup_adc(const struct device *dev)
+{
+	if (get_data(dev)->is_adc_ready) {
+		return 0;
+	}
+
+	if (!device_is_ready(get_config(dev)->adc_dev)) {
+		LOG_ERR("ADC not ready");
+		return -ENODEV;
+	}
+
+	/* The first bus access to the ADS1013: fails when it is missing or at the other address */
+	int ret = adc_channel_setup(get_config(dev)->adc_dev, &get_config(dev)->adc_channel_cfg);
+	if (ret) {
+		LOG_ERR("Call `adc_channel_setup` failed: %d", ret);
+		return ret;
+	}
+
+	get_data(dev)->is_adc_ready = true;
+
+	return 0;
+}
+
 static int ctr_x17_get_line_voltage_(const struct device *dev, int *line_voltage_mv)
 {
 	int ret;
 	int res;
 
 	k_mutex_lock(&get_data(dev)->lock, K_FOREVER);
+
+	/* Set up on first use (and again after a failure), so the outputs never depend on it */
+	ret = setup_adc(dev);
+	if (ret) {
+		k_mutex_unlock(&get_data(dev)->lock);
+		return ret;
+	}
 
 	ret = set_pin(&get_config(dev)->adc_en_spec, true);
 	if (ret) {
@@ -247,19 +279,9 @@ static int ctr_x17_init(const struct device *dev)
 
 #undef SETUP_OUTPUT
 
+	/* The ADC is set up by the first measurement */
 	get_data(dev)->adc_sequence.buffer = get_data(dev)->adc_buf;
 	get_data(dev)->adc_sequence.buffer_size = sizeof(get_data(dev)->adc_buf);
-
-	if (!device_is_ready(get_config(dev)->adc_dev)) {
-		LOG_ERR("ADC not ready");
-		return -ENODEV;
-	}
-
-	ret = adc_channel_setup(get_config(dev)->adc_dev, &get_config(dev)->adc_channel_cfg);
-	if (ret) {
-		LOG_ERR("Call `adc_channel_setup` failed: %d", ret);
-		return ret;
-	}
 
 	return 0;
 }

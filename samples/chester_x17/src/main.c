@@ -26,8 +26,8 @@ static void measure(const struct device *dev)
 	if (ret == -ERANGE) {
 		LOG_WRN("Line voltage: >= %d mV (above the measurement range)", line_voltage_mv);
 	} else if (ret) {
+		/* The outputs work without the ADC: keep going */
 		LOG_ERR("Call `ctr_x17_get_line_voltage` failed: %d", ret);
-		k_oops();
 	} else {
 		LOG_INF("Line voltage: %d mV", line_voltage_mv);
 	}

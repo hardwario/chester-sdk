@@ -91,8 +91,14 @@ static inline int ctr_x17_get_output(const struct device *dev, enum ctr_x17_outp
  * 38.9 V, above the 28 V input rating; at full scale the function returns the clipped value and
  * -ERANGE.
  *
+ * The ADS1013 is set up by the first call, so the outputs work without it. When that fails (the
+ * ADS1013 is missing or at the other I2C address), the function returns the error and tries
+ * again on the next call.
+ *
  * @retval 0 on success
  * @retval -ERANGE when the input is at or above the measurement range (value still written)
+ * @retval -ENODEV when the ADC device is not ready
+ * @retval -errno other negative error code, e.g. when the ADS1013 does not answer
  */
 static inline int ctr_x17_get_line_voltage(const struct device *dev, int *line_voltage_mv)
 {
