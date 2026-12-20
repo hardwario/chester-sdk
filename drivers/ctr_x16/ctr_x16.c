@@ -759,7 +759,8 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 #define CTR_X16_ADC_DEV(node_id, prop, idx) DEVICE_DT_GET(DT_PHANDLE_BY_IDX(node_id, prop, idx)),
 
 /* ADS1013: no multiplexer and no PGA - differential AIN0-AIN1 (AIN1 is grounded on the module),
- * gain 1, internal reference (full scale 2.048 V)
+ * gain 1, internal reference (full scale 2.048 V). The inputs are fixed, so the channel selects
+ * none (input_positive / input_negative exist only with CONFIG_ADC_CONFIGURABLE_INPUTS).
  */
 #define CTR_X16_INIT(n)                                                                            \
 	static const struct device *const inst_##n##_adc_devs[] = {                                \
@@ -781,9 +782,7 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 				    .reference = ADC_REF_INTERNAL,                                 \
 				    .acquisition_time = ADC_ACQ_TIME_DEFAULT,                      \
 				    .channel_id = 0,                                               \
-				    .differential = 1,                                             \
-				    .input_positive = 0,                                           \
-				    .input_negative = 1},                                          \
+				    .differential = 1},                                            \
 		.adc_sequence = {.channels = BIT(0), .resolution = ADC_RESOLUTION},                \
 	};                                                                                         \
 	DEVICE_DT_INST_DEFINE(n, ctr_x16_init, NULL, &inst_##n##_data, &inst_##n##_config,         \
