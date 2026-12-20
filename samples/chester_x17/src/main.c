@@ -14,23 +14,44 @@
 #include <zephyr/logging/log.h>
 
 /* Standard includes */
-#include <errno.h>
 #include <stdbool.h>
 
 LOG_MODULE_REGISTER(main, LOG_LEVEL_DBG);
 
+static const char *vin_state_str(enum ctr_x17_vin_state state)
+{
+	switch (state) {
+	case CTR_X17_VIN_STATE_NO_LINE:
+		return "no line";
+	case CTR_X17_VIN_STATE_UNRELIABLE:
+		return "unreliable (no valid line)";
+	case CTR_X17_VIN_STATE_VALID:
+		return "valid";
+	case CTR_X17_VIN_STATE_OVERVOLTAGE:
+		return "over-voltage (outside the module rating)";
+	default:
+		return "unknown";
+	}
+}
+
 static void measure(const struct device *dev)
 {
 	int vin_voltage_mv;
-	int ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv);
-	if (ret == -ERANGE) {
-		LOG_WRN("VIN (behind the input diode): >= %d mV (above the measurement range)",
-			vin_voltage_mv);
-	} else if (ret) {
+	enum ctr_x17_vin_state state;
+	int ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv, &state);
+	if (ret) {
 		/* The outputs work without the ADC: keep going */
 		LOG_ERR("Call `ctr_x17_get_vin_voltage` failed: %d", ret);
+		return;
+	}
+
+	LOG_INF("VIN state: %s", vin_state_str(state));
+
+	if (state == CTR_X17_VIN_STATE_VALID || state == CTR_X17_VIN_STATE_OVERVOLTAGE) {
+		LOG_INF("VIN voltage: %s%d mV (behind the input diode)",
+			vin_voltage_mv >= CTR_X17_VIN_FULL_SCALE_MV ? ">= " : "", vin_voltage_mv);
 	} else {
-		LOG_INF("VIN (behind the input diode): %d mV", vin_voltage_mv);
+		LOG_INF("VIN reading: %d mV (not a line voltage)", vin_voltage_mv);
 	}
 }
 

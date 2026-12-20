@@ -29,6 +29,27 @@ enum ctr_x17_output {
 	CTR_X17_OUTPUT_12V = 1,
 };
 
+/** ADC full scale on VIN (2047 x 19 mV); a reading at this value is a lower bound */
+#define CTR_X17_VIN_FULL_SCALE_MV 38893
+
+enum ctr_x17_vin_state {
+	/** No measurement: the call failed */
+	CTR_X17_VIN_STATE_UNKNOWN = 0,
+	/** VIN below `vin-line-threshold` (default 1.0 V): no line connected */
+	CTR_X17_VIN_STATE_NO_LINE = 1,
+	/** VIN from `vin-line-threshold` to below `vin-valid-min` (default 1.0-5.0 V): residual
+	 * charge after unplugging, a supply below the 6 V rating, or the divider switch not fully
+	 * on; not a line voltage
+	 */
+	CTR_X17_VIN_STATE_UNRELIABLE = 2,
+	/** VIN from `vin-valid-min` to `vin-valid-max` (default 5.0-30 V): valid line voltage */
+	CTR_X17_VIN_STATE_VALID = 3,
+	/** VIN above `vin-valid-max` (default 30 V) or at ADC full scale: over-voltage, the module
+	 * is outside its rating
+	 */
+	CTR_X17_VIN_STATE_OVERVOLTAGE = 4,
+};
+
 /** @private */
 typedef int (*ctr_x17_api_set_output)(const struct device *dev, enum ctr_x17_output output,
 				      bool is_on);
@@ -36,7 +57,8 @@ typedef int (*ctr_x17_api_set_output)(const struct device *dev, enum ctr_x17_out
 typedef int (*ctr_x17_api_get_output)(const struct device *dev, enum ctr_x17_output output,
 				      bool *is_on);
 /** @private */
-typedef int (*ctr_x17_api_get_vin_voltage)(const struct device *dev, int *vin_voltage_mv);
+typedef int (*ctr_x17_api_get_vin_voltage)(const struct device *dev, int *vin_voltage_mv,
+					   enum ctr_x17_vin_state *state);
 
 /** @private */
 struct ctr_x17_driver_api {
@@ -80,7 +102,7 @@ static inline int ctr_x17_get_output(const struct device *dev, enum ctr_x17_outp
 }
 
 /**
- * @brief Measure VIN, the input voltage behind the input diode D1.
+ * @brief Measure VIN, the input voltage behind the input diode D1, and classify it.
  *
  * Connects the input divider (ADC_EN), waits `adc-settle-time`, reads the ADS1013 and
  * disconnects the divider again. The result is the +VIN terminal voltage less the D1 forward
@@ -89,26 +111,34 @@ static inline int ctr_x17_get_output(const struct device *dev, enum ctr_x17_outp
  * load (PMEG6010ELR, 25 °C; 0.17-0.72 V over -40 to +85 °C). Below about 5 V, and for a while
  * after the line is removed, the value is not a line voltage.
  *
- * The ADS1013 full scale (2.048 V) behind the 180k / 10k divider limits the range to about
- * 38.9 V on VIN, above the 28 V input rating; at full scale the function returns the clipped
- * value and -ERANGE.
+ * The state compares the reading with the thresholds of the devicetree node (`vin-line-threshold`,
+ * `vin-valid-min`, `vin-valid-max`; defaults 1.0 V, 5.0 V and 30 V for hardware v1-rc2). They
+ * apply to VIN behind D1. Each call classifies its own measurement, with no hysteresis: a caller
+ * that polls should debounce, e.g. act on two equal states in a row.
+ *
+ * The ADS1013 full scale (2.048 V) behind the 180k / 10k divider limits the range to
+ * CTR_X17_VIN_FULL_SCALE_MV (about 38.9 V) on VIN, above the 28 V input rating. A reading at
+ * full scale is clipped, so it is a lower bound, and its state is CTR_X17_VIN_STATE_OVERVOLTAGE.
  *
  * The ADS1013 is set up by the first call, so the outputs work without it. When that fails (the
  * ADS1013 is missing or at the other I2C address), the function returns the error and tries
  * again on the next call.
  *
- * @param[out] vin_voltage_mv VIN behind D1 in millivolts
+ * @param[out] vin_voltage_mv VIN behind D1 in millivolts, written for every completed measurement
+ *             whatever the state
+ * @param[out] state Line state of the measurement, CTR_X17_VIN_STATE_UNKNOWN when it failed; may
+ *             be NULL
  *
- * @retval 0 on success
- * @retval -ERANGE when VIN is at or above the measurement range (value still written)
+ * @retval 0 the measurement completed; see @p state
  * @retval -ENODEV when the ADC device is not ready
  * @retval -errno other negative error code, e.g. when the ADS1013 does not answer
  */
-static inline int ctr_x17_get_vin_voltage(const struct device *dev, int *vin_voltage_mv)
+static inline int ctr_x17_get_vin_voltage(const struct device *dev, int *vin_voltage_mv,
+					  enum ctr_x17_vin_state *state)
 {
 	const struct ctr_x17_driver_api *api = (const struct ctr_x17_driver_api *)dev->api;
 
-	return api->get_vin_voltage(dev, vin_voltage_mv);
+	return api->get_vin_voltage(dev, vin_voltage_mv, state);
 }
 
 /** @} */

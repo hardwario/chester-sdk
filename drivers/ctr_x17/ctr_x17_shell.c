@@ -66,6 +66,22 @@ static int parse_output(const char *s, enum ctr_x17_output *output)
 	return 0;
 }
 
+static const char *vin_state_str(enum ctr_x17_vin_state state)
+{
+	switch (state) {
+	case CTR_X17_VIN_STATE_NO_LINE:
+		return "no line";
+	case CTR_X17_VIN_STATE_UNRELIABLE:
+		return "unreliable (no valid line)";
+	case CTR_X17_VIN_STATE_VALID:
+		return "valid";
+	case CTR_X17_VIN_STATE_OVERVOLTAGE:
+		return "over-voltage (outside the module rating)";
+	default:
+		return "unknown";
+	}
+}
+
 static int cmd_output(const struct shell *shell, size_t argc, char **argv)
 {
 	int ret;
@@ -142,22 +158,24 @@ static int cmd_measure(const struct shell *shell, size_t argc, char **argv)
 	}
 
 	int vin_voltage_mv;
-	ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv);
-	if (ret == -ERANGE) {
-		shell_warn(shell,
-			   "vin voltage: >= %d millivolts (behind the input diode, above the "
-			   "measurement range)",
-			   vin_voltage_mv);
-		return 0;
-	}
-
+	enum ctr_x17_vin_state state;
+	ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv, &state);
 	if (ret) {
 		LOG_ERR("Call `ctr_x17_get_vin_voltage` failed: %d", ret);
 		shell_error(shell, "command failed");
 		return ret;
 	}
 
-	shell_print(shell, "vin voltage: %d millivolts (behind the input diode)", vin_voltage_mv);
+	shell_print(shell, "vin state: %s", vin_state_str(state));
+
+	if (state == CTR_X17_VIN_STATE_VALID || state == CTR_X17_VIN_STATE_OVERVOLTAGE) {
+		shell_print(shell, "vin voltage: %s%d millivolts (behind the input diode)",
+			    vin_voltage_mv >= CTR_X17_VIN_FULL_SCALE_MV ? ">= " : "",
+			    vin_voltage_mv);
+	} else {
+		shell_print(shell, "vin reading: %d millivolts (not a line voltage)",
+			    vin_voltage_mv);
+	}
 
 	return 0;
 }

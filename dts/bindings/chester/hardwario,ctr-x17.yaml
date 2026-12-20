@@ -52,3 +52,27 @@ properties:
     type: int
     default: 2
     description: Time (in milliseconds) between connecting the divider and the measurement
+
+  vin-line-threshold:
+    type: int
+    default: 1000
+    description: |
+      VIN behind the input diode (in millivolts) from which a line counts as connected; below it
+      the state is "no line"
+
+  vin-valid-min:
+    type: int
+    default: 5000
+    description: |
+      VIN (in millivolts) from which the reading is a valid line voltage; between
+      vin-line-threshold and this value the state is "unreliable". Hardware v1-rc2: after
+      unplugging, the input capacitors can hold VIN at up to 3.5 V for tens of seconds, and the
+      divider switch Q2 is fully on only above about 4.9 V (a 6 V line reads 5.4-5.7 V).
+
+  vin-valid-max:
+    type: int
+    default: 30000
+    description: |
+      VIN (in millivolts) above which the input counts as over-voltage. Hardware v1-rc2: the
+      step-down converter is rated 30 V and the gate of the divider switch Q2 reaches its 20 V
+      limit at about 31 V (input rating 6-28 V).

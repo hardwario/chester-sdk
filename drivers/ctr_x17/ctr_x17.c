@@ -32,6 +32,11 @@ LOG_MODULE_REGISTER(ctr_x17, CONFIG_CTR_X17_LOG_LEVEL);
 #define ADC_RESOLUTION 12
 #define ADC_RAW_MAX    ((1 << (ADC_RESOLUTION - 1)) - 1)
 
+/* 1 LSB = 1 mV at the ADC input */
+BUILD_ASSERT(CTR_X17_VIN_FULL_SCALE_MV ==
+		     (R_TOP_KOHM + R_BOTTOM_KOHM) * ADC_RAW_MAX / R_BOTTOM_KOHM,
+	     "CTR_X17_VIN_FULL_SCALE_MV does not match the divider");
+
 struct ctr_x17_config {
 	const struct gpio_dt_spec adc_en_spec;
 	const struct gpio_dt_spec pwr_on_spec;
@@ -40,6 +45,9 @@ struct ctr_x17_config {
 	struct adc_channel_cfg adc_channel_cfg;
 	int output_12v_delay;
 	int adc_settle_time;
+	int vin_line_threshold;
+	int vin_valid_min;
+	int vin_valid_max;
 };
 
 struct ctr_x17_data {
@@ -164,6 +172,24 @@ static int ctr_x17_get_output_(const struct device *dev, enum ctr_x17_output out
 	return ret;
 }
 
+static enum ctr_x17_vin_state classify_vin(const struct ctr_x17_config *config, int vin_mv,
+					   bool clipped)
+{
+	if (clipped || vin_mv > config->vin_valid_max) {
+		return CTR_X17_VIN_STATE_OVERVOLTAGE;
+	}
+
+	if (vin_mv >= config->vin_valid_min) {
+		return CTR_X17_VIN_STATE_VALID;
+	}
+
+	if (vin_mv >= config->vin_line_threshold) {
+		return CTR_X17_VIN_STATE_UNRELIABLE;
+	}
+
+	return CTR_X17_VIN_STATE_NO_LINE;
+}
+
 /* Called with the lock held */
 static int setup_adc(const struct device *dev)
 {
@@ -188,10 +214,15 @@ static int setup_adc(const struct device *dev)
 	return 0;
 }
 
-static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_mv)
+static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_mv,
+				    enum ctr_x17_vin_state *state)
 {
 	int ret;
 	int res;
+
+	if (state) {
+		*state = CTR_X17_VIN_STATE_UNKNOWN;
+	}
 
 	k_mutex_lock(&get_data(dev)->lock, K_FOREVER);
 
@@ -241,11 +272,14 @@ static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_m
 
 	*vin_voltage_mv = valp * (R_TOP_KOHM + R_BOTTOM_KOHM) / R_BOTTOM_KOHM;
 
+	if (state) {
+		*state = classify_vin(get_config(dev), *vin_voltage_mv, raw >= ADC_RAW_MAX);
+	}
+
 	k_mutex_unlock(&get_data(dev)->lock);
 
 	if (raw >= ADC_RAW_MAX) {
 		LOG_WRN("VIN at or above the measurement range (%d mV)", *vin_voltage_mv);
-		return -ERANGE;
 	}
 
 	return 0;
@@ -296,6 +330,9 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
  * gain 1, internal reference (full scale 2.048 V)
  */
 #define CTR_X17_INIT(n)                                                                            \
+	BUILD_ASSERT(DT_INST_PROP(n, vin_line_threshold) < DT_INST_PROP(n, vin_valid_min) &&       \
+			     DT_INST_PROP(n, vin_valid_min) < DT_INST_PROP(n, vin_valid_max),      \
+		     "CHESTER-X17: VIN thresholds out of order");                                  \
 	static const struct ctr_x17_config inst_##n##_config = {                                   \
 		.adc_en_spec = GPIO_DT_SPEC_INST_GET(n, adc_en_gpios),                             \
 		.pwr_on_spec = GPIO_DT_SPEC_INST_GET(n, pwr_on_gpios),                             \
@@ -308,6 +345,9 @@ static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 				    .differential = 1},                                            \
 		.output_12v_delay = DT_INST_PROP(n, output_12v_delay),                             \
 		.adc_settle_time = DT_INST_PROP(n, adc_settle_time),                               \
+		.vin_line_threshold = DT_INST_PROP(n, vin_line_threshold),                         \
+		.vin_valid_min = DT_INST_PROP(n, vin_valid_min),                                   \
+		.vin_valid_max = DT_INST_PROP(n, vin_valid_max),                                   \
 	};                                                                                         \
 	static struct ctr_x17_data inst_##n##_data = {                                             \
 		.adc_sequence = {.channels = BIT(0), .resolution = ADC_RESOLUTION},                \
