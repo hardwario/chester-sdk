@@ -45,12 +45,11 @@ properties:
       wakes the bridge, and the driver detects that from GP3 reading high. With S1 open (as
       delivered) the driver wakes the bridge with a pulse of the internal pull-up.
 
-  adcs:
-    type: phandles
+  io-channels:
     required: true
     description: |
-      ADS1013 nodes that may measure +VIN, tried in this order at the first measurement
-      (0x4a as delivered, 0x49 with the address bridge cut)
+      Channel 0 of the ADS1013 that measures +VIN: ctr_x16_ads1013_4a with the address bridge S2
+      connected (as delivered), ctr_x16_ads1013_49 with S2 cut. The driver uses only this address.
 
   sleep-timeout:
     type: int

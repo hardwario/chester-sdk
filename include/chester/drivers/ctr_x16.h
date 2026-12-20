@@ -92,7 +92,7 @@ extern "C" {
 /** Bridge flag: the bridge is put to sleep after the sleep timeout (battery and S1 closed) */
 #define CTR_X16_BRIDGE_FLAG_SLEEPS      BIT(1)
 
-/** Error flag: no ADS1013 answered */
+/** Error flag: the ADS1013 does not answer at its devicetree address */
 #define CTR_X16_ERROR_ADC_NOT_FOUND  BIT(0)
 /** Error flag: the last +VIN measurement failed */
 #define CTR_X16_ERROR_ADC_READ       BIT(1)
@@ -212,13 +212,14 @@ static inline int ctr_x16_set_meas_request_cb(const struct device *dev, ctr_x16_
 /**
  * @brief Measure the +VIN terminal voltage now.
  *
- * Reads the ADS1013 (the first of the `adcs` that answers, 0x4a as delivered, 0x49 with the
- * address bridge cut) through the 330k / 22k divider, which covers 0 to about 32.7 V with
- * 16 mV per step. The divider sits ahead of the input diode, so the value is the terminal
- * voltage. Also updates the status block.
+ * Reads the ADS1013 that io-channels points at (0x4a with the address bridge S2 connected, as
+ * delivered; 0x49 with S2 cut, set in the application overlay) through the 330k / 22k divider,
+ * which covers 0 to about 32.7 V with 16 mV per step. A failed read is retried once at the same
+ * address; no other address is tried, because it may belong to another module. The divider sits
+ * ahead of the input diode, so the value is the terminal voltage. Also updates the status block.
  *
  * @retval 0 on success
- * @retval -ENODEV when no ADS1013 answers
+ * @retval -EIO when the ADS1013 does not answer or the read fails
  * @retval -ERANGE when +VIN is at or above the measurement range (value still written)
  */
 static inline int ctr_x16_get_vin_voltage(const struct device *dev, int *vin_voltage_mv)

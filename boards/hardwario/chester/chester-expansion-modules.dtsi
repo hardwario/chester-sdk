@@ -97,9 +97,10 @@
 	/*
 	 * CHESTER-X16: GP0 = SCL and GP1 = SDA of the dedicated I2C bus on which the DS28E17
 	 * 1-Wire bridge is the controller and the CHESTER the target (TWIS1, i2c1), GP2 = SLEEP,
-	 * GP3 = WAKEUP of the DS28E17. The ADS1013 on the system bus measures +VIN (0x4a as
-	 * delivered, 0x49 with the address bridge cut); the driver tries the ADCs in the order of
-	 * the `adcs` property. One CHESTER-X16 per CHESTER: the nRF52840 has one free TWIS instance.
+	 * GP3 = WAKEUP of the DS28E17. The ADS1013 on the system bus measures +VIN: 0x4a with the
+	 * address bridge S2 connected (as delivered) and 0x49 with S2 cut; io-channels points at
+	 * channel 0 of the node for the address of the module. One CHESTER-X16 per CHESTER: the
+	 * nRF52840 has one free TWIS instance.
 	 */
 	ctr_x16_a: ctr_x16_a {
 		compatible = "hardwario,ctr-x16";
@@ -107,7 +108,7 @@
 		i2c-target = <&i2c1>;
 		sleep-gpios = <&gpio0 2 GPIO_ACTIVE_LOW>;
 		wakeup-gpios = <&gpio0 31 GPIO_ACTIVE_HIGH>;
-		adcs = <&ctr_x16_ads1013_4a &ctr_x16_ads1013_49>;
+		io-channels = <&ctr_x16_ads1013_4a 0>;
 	};
 
 	ctr_x16_b: ctr_x16_b {
@@ -116,7 +117,7 @@
 		i2c-target = <&i2c1>;
 		sleep-gpios = <&gpio0 4 GPIO_ACTIVE_LOW>;
 		wakeup-gpios = <&gpio0 5 GPIO_ACTIVE_HIGH>;
-		adcs = <&ctr_x16_ads1013_4a &ctr_x16_ads1013_49>;
+		io-channels = <&ctr_x16_ads1013_4a 0>;
 	};
 };
 
@@ -337,14 +338,38 @@
 		compatible = "ti,ads1013";
 		status = "disabled";
 		reg = <0x4a>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		#io-channel-cells = <1>;
+
+		/* AIN0-AIN1 differential (AIN1 grounded on the module), full scale 2.048 V */
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <12>;
+		};
 	};
 
 	ctr_x16_ads1013_49: ctr_x16_ads1013@49 {
 		compatible = "ti,ads1013";
 		status = "disabled";
 		reg = <0x49>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		#io-channel-cells = <1>;
+
+		/* AIN0-AIN1 differential (AIN1 grounded on the module), full scale 2.048 V */
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <12>;
+		};
 	};
 
 	ctr_x10_tla2024: ctr_x10_tla2024@49 {

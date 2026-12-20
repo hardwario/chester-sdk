@@ -6,8 +6,16 @@
 
 /*
  * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
- * instance 1 (i2c1 / spi1). The ADS1013 is tried at 0x4a (as delivered) and then at 0x49 (address
- * bridge cut).
+ * instance 1 (i2c1 / spi1).
+ *
+ * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered).
+ * The driver uses only the address of the devicetree and rejects another enabled I2C device at
+ * that address at build time. With S2 cut, point its io-channels at the second address in the
+ * application overlay:
+ *
+ *   &ctr_x16_b { io-channels = <&ctr_x16_ads1013_49 0>; };
+ *   &ctr_x16_ads1013_49 { status = "okay"; };
+ *   &ctr_x16_ads1013_4a { status = "disabled"; };
  *
  * The driver keeps GP3 (WAKEUP) an input and detects the solder bridge S1 (wake on bus activity)
  * from it, so no overlay is needed for S1. With S1 closed GP3 is part of the host's 1-Wire bus:
@@ -36,9 +44,5 @@
 };
 
 &ctr_x16_ads1013_4a {
-	status = "okay";
-};
-
-&ctr_x16_ads1013_49 {
 	status = "okay";
 };

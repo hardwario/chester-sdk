@@ -37,9 +37,8 @@ LOG_MODULE_REGISTER(ctr_x16, CONFIG_CTR_X16_LOG_LEVEL);
 #define R_TOP_KOHM    330
 #define R_BOTTOM_KOHM 22
 
-/* ADS1013: 12-bit differential result, positive full scale */
-#define ADC_RESOLUTION 12
-#define ADC_RAW_MAX    ((1 << (ADC_RESOLUTION - 1)) - 1)
+/* ADS1013 channel (12-bit differential, see channel@0 of the ADC node): positive full scale */
+#define ADC_RAW_MAX 0x7ff
 
 /* DS28E17: SLEEP acts on a single falling edge, WAKEUP on a single rising edge while asleep;
  * wake-up time 300 us typical (tWAK). The data sheet gives no minimum pulse width.
@@ -65,8 +64,7 @@ struct ctr_x16_config {
 	uint16_t target_address;
 	const struct gpio_dt_spec sleep_spec;
 	const struct gpio_dt_spec wakeup_spec;
-	const struct device *const *adc_devs;
-	size_t adc_count;
+	const struct adc_dt_spec adc_spec;
 	int sleep_timeout;
 	int vin_threshold;
 	int policy_interval;
@@ -105,10 +103,9 @@ struct ctr_x16_data {
 	ctr_x16_meas_request_cb meas_request_cb;
 	void *meas_request_user_data;
 
-	struct adc_channel_cfg adc_channel_cfg;
 	struct adc_sequence adc_sequence;
 	int16_t adc_buf[1];
-	int adc_index;
+	bool adc_failed;
 
 	enum ctr_x16_power_source power_source;
 	int vin_voltage_mv;
@@ -436,16 +433,21 @@ static void update_flag(struct ctr_x16_data *data, uint16_t flag, bool is_set)
 	sys_put_le16(flags, &data->map[CTR_X16_REG_ERROR_FLAGS]);
 }
 
-static int read_adc(const struct device *dev, const struct device *adc_dev, int16_t *raw)
+/* Called with the lock held. The channel setup writes the configuration register: it is the
+ * first bus access to the ADS1013 and fails when nothing answers at its address.
+ */
+static int read_adc(const struct device *dev, int16_t *raw, bool *not_found)
 {
+	const struct adc_dt_spec *spec = &get_config(dev)->adc_spec;
 	struct ctr_x16_data *data = get_data(dev);
 
-	int ret = adc_channel_setup(adc_dev, &data->adc_channel_cfg);
+	int ret = adc_channel_setup_dt(spec);
+	*not_found = ret != 0;
 	if (ret) {
 		return ret;
 	}
 
-	ret = adc_read(adc_dev, &data->adc_sequence);
+	ret = adc_read_dt(spec, &data->adc_sequence);
 	if (ret) {
 		return ret;
 	}
@@ -460,61 +462,48 @@ static int measure_vin(const struct device *dev, int *vin_voltage_mv)
 {
 	const struct ctr_x16_config *config = get_config(dev);
 	struct ctr_x16_data *data = get_data(dev);
-	const struct device *adc_dev = NULL;
+	bool not_found = true;
 	bool over_range = false;
 	int16_t raw = 0;
 	int32_t valp;
 	int ret = -ENODEV;
 
-	if (data->adc_index >= 0) {
-		adc_dev = config->adc_devs[data->adc_index];
-		ret = read_adc(dev, adc_dev, &raw);
-		if (ret) {
-			LOG_WRN("ADS1013 %s stopped answering: %d", adc_dev->name, ret);
-			data->adc_index = -1;
-		}
-	}
-
-	/* Find the ADC: 0x4a as delivered, then 0x49 (address bridge cut). The setup writes the
-	 * configuration register, so a later address is touched only when the earlier one is
-	 * absent.
+	/* The ADS1013 of the devicetree only, with one retry: another address may belong to a
+	 * neighbour module or to the carrier, so the driver never tries one
 	 */
-	for (size_t i = 0; data->adc_index < 0 && i < config->adc_count; i++) {
-		if (!device_is_ready(config->adc_devs[i])) {
-			continue;
-		}
-
-		ret = read_adc(dev, config->adc_devs[i], &raw);
-		if (!ret) {
-			data->adc_index = i;
-			adc_dev = config->adc_devs[i];
-			LOG_INF("ADS1013 found: %s", adc_dev->name);
+	if (adc_is_ready_dt(&config->adc_spec)) {
+		ret = read_adc(dev, &raw, &not_found);
+		if (ret) {
+			ret = read_adc(dev, &raw, &not_found);
 		}
 	}
 
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
-	update_flag(data, CTR_X16_ERROR_ADC_NOT_FOUND, data->adc_index < 0);
+	update_flag(data, CTR_X16_ERROR_ADC_NOT_FOUND, not_found);
 	update_flag(data, CTR_X16_ERROR_ADC_READ, ret != 0);
 	k_spin_unlock(&data->map_lock, key);
 
-	if (data->adc_index < 0) {
-		LOG_ERR("No ADS1013 answered");
-		return -ENODEV;
+	if (ret) {
+		/* The policy measures every interval: log the change, not every failure */
+		if (!data->adc_failed) {
+			LOG_ERR("ADS1013 %s does not answer: %d", config->adc_spec.dev->name, ret);
+			data->adc_failed = true;
+		}
+
+		return -EIO;
 	}
 
-	if (ret) {
-		return ret;
+	if (data->adc_failed) {
+		LOG_INF("ADS1013 %s answers again", config->adc_spec.dev->name);
+		data->adc_failed = false;
 	}
 
 	valp = MAX(raw, 0);
 
-	/* Differential channel: the sign takes one bit of the 12-bit result, so the 2048 mV
-	 * reference spans 11 bits (1 LSB = 1 mV)
-	 */
-	ret = adc_raw_to_millivolts(adc_ref_internal(adc_dev), data->adc_channel_cfg.gain,
-				    data->adc_sequence.resolution - 1, &valp);
+	/* Takes the sign bit off the resolution of the differential channel (1 LSB = 1 mV) */
+	ret = adc_raw_to_millivolts_dt(&config->adc_spec, &valp);
 	if (ret) {
-		LOG_ERR("Call `adc_raw_to_millivolts` failed: %d", ret);
+		LOG_ERR("Call `adc_raw_to_millivolts_dt` failed: %d", ret);
 		return ret;
 	}
 
@@ -805,7 +794,6 @@ static int ctr_x16_init(const struct device *dev)
 	LOG_INF("System initialization");
 
 	data->dev = dev;
-	data->adc_index = -1;
 	data->status_timestamp = -1;
 	data->meas_timestamp = -1;
 	data->last_transaction = -1;
@@ -821,6 +809,13 @@ static int ctr_x16_init(const struct device *dev)
 
 	sys_put_le16(CTR_X16_MAP_VERSION, &data->map[CTR_X16_REG_MAP_VERSION]);
 	sys_put_le16(config->sleep_timeout, &data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+
+	/* No bus access: the channel is set up by every measurement */
+	ret = adc_sequence_init_dt(&config->adc_spec, &data->adc_sequence);
+	if (ret) {
+		LOG_ERR("Call `adc_sequence_init_dt` failed: %d", ret);
+		return ret;
+	}
 
 	data->adc_sequence.buffer = data->adc_buf;
 	data->adc_sequence.buffer_size = sizeof(data->adc_buf);
@@ -886,34 +881,33 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 	.get_map = ctr_x16_get_map_,
 };
 
-#define CTR_X16_ADC_DEV(node_id, prop, idx) DEVICE_DT_GET(DT_PHANDLE_BY_IDX(node_id, prop, idx)),
-
-/* ADS1013: no multiplexer and no PGA - differential AIN0-AIN1 (AIN1 is grounded on the module),
- * gain 1, internal reference (full scale 2.048 V). The inputs are fixed, so the channel selects
- * none (input_positive / input_negative exist only with CONFIG_ADC_CONFIGURABLE_INPUTS).
+/* +1 for every enabled node on the bus of the ADS1013 that uses its I2C address. dtc cannot catch a
+ * clash: the CHESTER board turns off its unique unit address check because of the SoC nodes.
  */
+#define CTR_X16_SAME_ADDR(child, addr)                                                             \
+	+COND_CODE_1(DT_REG_HAS_IDX(child, 0), ((DT_REG_ADDR(child) == (addr))), (0))
+#define CTR_X16_ADC_ADDR_USERS(n)                                                                  \
+	(0 DT_FOREACH_CHILD_STATUS_OKAY_VARGS(DT_BUS(DT_INST_IO_CHANNELS_CTLR(n)),                 \
+					      CTR_X16_SAME_ADDR,                                   \
+					      DT_REG_ADDR(DT_INST_IO_CHANNELS_CTLR(n))))
+
 #define CTR_X16_INIT(n)                                                                            \
-	static const struct device *const inst_##n##_adc_devs[] = {                                \
-		DT_INST_FOREACH_PROP_ELEM(n, adcs, CTR_X16_ADC_DEV)};                              \
+	BUILD_ASSERT(DT_NODE_HAS_STATUS_OKAY(DT_INST_IO_CHANNELS_CTLR(n)),                         \
+		     "CHESTER-X16: enable the ADS1013 node its io-channels point at");             \
+	BUILD_ASSERT(CTR_X16_ADC_ADDR_USERS(n) <= 1,                                               \
+		     "CHESTER-X16: another enabled I2C device uses the address of its ADS1013 "    \
+		     "(see the shield for the S2 cut)");                                           \
 	static const struct ctr_x16_config inst_##n##_config = {                                   \
 		.i2c_target_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, i2c_target)),                   \
 		.target_address = DT_INST_PROP(n, target_address),                                 \
 		.sleep_spec = GPIO_DT_SPEC_INST_GET(n, sleep_gpios),                               \
 		.wakeup_spec = GPIO_DT_SPEC_INST_GET(n, wakeup_gpios),                             \
-		.adc_devs = inst_##n##_adc_devs,                                                   \
-		.adc_count = ARRAY_SIZE(inst_##n##_adc_devs),                                      \
+		.adc_spec = ADC_DT_SPEC_INST_GET(n),                                               \
 		.sleep_timeout = DT_INST_PROP(n, sleep_timeout),                                   \
 		.vin_threshold = DT_INST_PROP(n, vin_threshold),                                   \
 		.policy_interval = DT_INST_PROP(n, policy_interval),                               \
 	};                                                                                         \
-	static struct ctr_x16_data inst_##n##_data = {                                             \
-		.adc_channel_cfg = {.gain = ADC_GAIN_1,                                            \
-				    .reference = ADC_REF_INTERNAL,                                 \
-				    .acquisition_time = ADC_ACQ_TIME_DEFAULT,                      \
-				    .channel_id = 0,                                               \
-				    .differential = 1},                                            \
-		.adc_sequence = {.channels = BIT(0), .resolution = ADC_RESOLUTION},                \
-	};                                                                                         \
+	static struct ctr_x16_data inst_##n##_data;                                                \
 	DEVICE_DT_INST_DEFINE(n, ctr_x16_init, NULL, &inst_##n##_data, &inst_##n##_config,         \
 			      POST_KERNEL, CONFIG_CTR_X16_INIT_PRIORITY, &ctr_x16_driver_api);
 
