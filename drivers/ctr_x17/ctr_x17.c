@@ -188,7 +188,7 @@ static int setup_adc(const struct device *dev)
 	return 0;
 }
 
-static int ctr_x17_get_line_voltage_(const struct device *dev, int *line_voltage_mv)
+static int ctr_x17_get_vin_voltage_(const struct device *dev, int *vin_voltage_mv)
 {
 	int ret;
 	int res;
@@ -239,12 +239,12 @@ static int ctr_x17_get_line_voltage_(const struct device *dev, int *line_voltage
 		return ret;
 	}
 
-	*line_voltage_mv = valp * (R_TOP_KOHM + R_BOTTOM_KOHM) / R_BOTTOM_KOHM;
+	*vin_voltage_mv = valp * (R_TOP_KOHM + R_BOTTOM_KOHM) / R_BOTTOM_KOHM;
 
 	k_mutex_unlock(&get_data(dev)->lock);
 
 	if (raw >= ADC_RAW_MAX) {
-		LOG_WRN("Input at or above the measurement range (%d mV)", *line_voltage_mv);
+		LOG_WRN("VIN at or above the measurement range (%d mV)", *vin_voltage_mv);
 		return -ERANGE;
 	}
 
@@ -289,7 +289,7 @@ static int ctr_x17_init(const struct device *dev)
 static const struct ctr_x17_driver_api ctr_x17_driver_api = {
 	.set_output = ctr_x17_set_output_,
 	.get_output = ctr_x17_get_output_,
-	.get_line_voltage = ctr_x17_get_line_voltage_,
+	.get_vin_voltage = ctr_x17_get_vin_voltage_,
 };
 
 /* ADS1013: no multiplexer and no PGA - differential AIN0-AIN1 (AIN1 is grounded on the module),

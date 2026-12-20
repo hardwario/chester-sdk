@@ -141,21 +141,23 @@ static int cmd_measure(const struct shell *shell, size_t argc, char **argv)
 		return -ENODEV;
 	}
 
-	int line_voltage_mv;
-	ret = ctr_x17_get_line_voltage(dev, &line_voltage_mv);
+	int vin_voltage_mv;
+	ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv);
 	if (ret == -ERANGE) {
-		shell_warn(shell, "line voltage: >= %d millivolts (above the measurement range)",
-			   line_voltage_mv);
+		shell_warn(shell,
+			   "vin voltage: >= %d millivolts (behind the input diode, above the "
+			   "measurement range)",
+			   vin_voltage_mv);
 		return 0;
 	}
 
 	if (ret) {
-		LOG_ERR("Call `ctr_x17_get_line_voltage` failed: %d", ret);
+		LOG_ERR("Call `ctr_x17_get_vin_voltage` failed: %d", ret);
 		shell_error(shell, "command failed");
 		return ret;
 	}
 
-	shell_print(shell, "line voltage: %d millivolts", line_voltage_mv);
+	shell_print(shell, "vin voltage: %d millivolts (behind the input diode)", vin_voltage_mv);
 
 	return 0;
 }
@@ -169,7 +171,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      cmd_output, 3, 1),
 	SHELL_CMD_ARG(status, NULL, "Show the requested state of the outputs: status [a|b].",
 		      cmd_status, 1, 1),
-	SHELL_CMD_ARG(measure, NULL, "Measure the input line voltage: measure [a|b].",
+	SHELL_CMD_ARG(measure, NULL,
+		      "Measure VIN (input voltage behind the input diode): measure [a|b].",
 		      cmd_measure, 1, 1),
 
 	SHELL_SUBCMD_SET_END

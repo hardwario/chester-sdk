@@ -21,15 +21,16 @@ LOG_MODULE_REGISTER(main, LOG_LEVEL_DBG);
 
 static void measure(const struct device *dev)
 {
-	int line_voltage_mv;
-	int ret = ctr_x17_get_line_voltage(dev, &line_voltage_mv);
+	int vin_voltage_mv;
+	int ret = ctr_x17_get_vin_voltage(dev, &vin_voltage_mv);
 	if (ret == -ERANGE) {
-		LOG_WRN("Line voltage: >= %d mV (above the measurement range)", line_voltage_mv);
+		LOG_WRN("VIN (behind the input diode): >= %d mV (above the measurement range)",
+			vin_voltage_mv);
 	} else if (ret) {
 		/* The outputs work without the ADC: keep going */
-		LOG_ERR("Call `ctr_x17_get_line_voltage` failed: %d", ret);
+		LOG_ERR("Call `ctr_x17_get_vin_voltage` failed: %d", ret);
 	} else {
-		LOG_INF("Line voltage: %d mV", line_voltage_mv);
+		LOG_INF("VIN (behind the input diode): %d mV", vin_voltage_mv);
 	}
 }
 

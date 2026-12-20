@@ -9,8 +9,9 @@ description: |
 
   The 5 V output is a boost converter behind a load switch, enabled by PWR_ON (GP1). The 12 V
   boost converter is fed from the 5 V rail through a second load switch, enabled by EN_12V (GP2),
-  so the 12 V output needs the 5 V output on. ADC_EN (GP0) connects the 180k / 10k divider of the
-  input line (VIN) to the ADS1013 for a measurement. GP3 is not connected.
+  so the 12 V output needs the 5 V output on. ADC_EN (GP0) connects the 180k / 10k divider on VIN,
+  the input voltage behind the input diode D1, to the ADS1013 for a measurement. GP3 is not
+  connected.
 
 compatible: "hardwario,ctr-x17"
 
@@ -21,7 +22,7 @@ properties:
   adc-en-gpios:
     type: phandle-array
     required: true
-    description: Input voltage divider enable (ADC_EN, GP0)
+    description: VIN divider enable (ADC_EN, GP0)
 
   pwr-on-gpios:
     type: phandle-array
@@ -37,8 +38,8 @@ properties:
     type: phandle
     required: true
     description: |
-      ADS1013 that measures the input line. Its I2C address is 0x4a with the S1 solder bridge
-      closed (default) and 0x49 with S1 cut.
+      ADS1013 that measures VIN behind the input diode. Its I2C address is 0x4a with the S1
+      solder bridge closed (default) and 0x49 with S1 cut.
 
   output-12v-delay:
     type: int
