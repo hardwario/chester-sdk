@@ -55,6 +55,9 @@ LOG_MODULE_REGISTER(ctr_x16, CONFIG_CTR_X16_LOG_LEVEL);
 /* Delay of the first run of the power policy after start */
 #define POLICY_FIRST_RUN_MS 100
 
+/* With S1 closed, one GP3 edge per this window marks the host's bus activity */
+#define GP3_MUTE_MS 10
+
 #define FW_VERSION_LEN 16
 
 struct ctr_x16_config {
@@ -82,6 +85,7 @@ struct ctr_x16_data {
 	int64_t status_timestamp;
 	int64_t meas_timestamp;
 	int64_t last_transaction;
+	int64_t last_activity;
 	uint32_t transactions;
 	bool bridge_awake;
 
@@ -95,6 +99,8 @@ struct ctr_x16_data {
 	struct k_work_delayable policy_work;
 	struct k_work_delayable sleep_work;
 	struct k_work meas_request_work;
+	struct k_work_delayable gp3_work;
+	struct gpio_callback gp3_cb;
 
 	ctr_x16_meas_request_cb meas_request_cb;
 	void *meas_request_user_data;
@@ -308,6 +314,50 @@ static int pulse_wakeup(const struct gpio_dt_spec *spec)
 	return 0;
 }
 
+/* With S1 closed, GP3 sees the bridge side of the host's bus: any edge is bus activity, which also
+ * wakes the bridge (a reset that only finds devices, or traffic for another device on the bus,
+ * never reaches the TWIS). The edge only senses the pin (GPIO SENSE, set in the shields), and one
+ * per GP3_MUTE_MS is enough: the interrupt mutes itself until gp3_work turns it back on, so a
+ * session of thousands of edges costs a few interrupts.
+ */
+static void gp3_handler(const struct device *port, struct gpio_callback *cb, gpio_port_pins_t pins)
+{
+	struct ctr_x16_data *data = CONTAINER_OF(cb, struct ctr_x16_data, gp3_cb);
+
+	(void)gpio_pin_interrupt_configure_dt(&get_config(data->dev)->wakeup_spec,
+					      GPIO_INT_DISABLE);
+
+	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
+	data->last_activity = k_uptime_get();
+	data->bridge_awake = true;
+	int timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	k_spin_unlock(&data->map_lock, key);
+
+	/* Restart the sleep countdown (the work checks the policy) */
+	k_work_reschedule(&data->sleep_work, K_MSEC(MAX(timeout, 1)));
+	k_work_schedule(&data->gp3_work, K_MSEC(GP3_MUTE_MS));
+}
+
+static int arm_gp3(const struct device *dev)
+{
+	int ret =
+		gpio_pin_interrupt_configure_dt(&get_config(dev)->wakeup_spec, GPIO_INT_EDGE_BOTH);
+	if (ret) {
+		LOG_ERR("Call `gpio_pin_interrupt_configure_dt` failed: %d", ret);
+		return ret;
+	}
+
+	return 0;
+}
+
+static void gp3_work_handler(struct k_work *work)
+{
+	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
+	struct ctr_x16_data *data = CONTAINER_OF(dwork, struct ctr_x16_data, gp3_work);
+
+	(void)arm_gp3(data->dev);
+}
+
 /* Called with the lock held. GP3 is a plain input in both S1 states: with S1 open R9 holds it
  * low, with S1 closed it is joined to the bridge side of the host's bus, which R5 (2k2) holds
  * high while the bus idles. So a high reading means S1 is closed and latches it for good; a low
@@ -331,6 +381,9 @@ static void detect_s1(const struct device *dev)
 	if (ret) {
 		data->s1_closed = true;
 		LOG_INF("S1 closed: the bridge wakes on bus activity");
+
+		/* From now on GP3 only senses the bus activity */
+		(void)arm_gp3(dev);
 	}
 }
 
@@ -580,7 +633,7 @@ static void sleep_work_handler(struct k_work *work)
 	int timeout = get_sleep_timeout(data);
 
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
-	int64_t since = MAX(data->last_transaction, 0);
+	int64_t since = MAX(MAX(data->last_transaction, data->last_activity), 0);
 	bool is_awake = data->bridge_awake;
 	k_spin_unlock(&data->map_lock, key);
 
@@ -756,6 +809,7 @@ static int ctr_x16_init(const struct device *dev)
 	data->status_timestamp = -1;
 	data->meas_timestamp = -1;
 	data->last_transaction = -1;
+	data->last_activity = -1;
 	/* The bridge comes up awake with the supply */
 	data->bridge_awake = true;
 
@@ -763,6 +817,7 @@ static int ctr_x16_init(const struct device *dev)
 	k_work_init_delayable(&data->policy_work, policy_work_handler);
 	k_work_init_delayable(&data->sleep_work, sleep_work_handler);
 	k_work_init(&data->meas_request_work, meas_request_work_handler);
+	k_work_init_delayable(&data->gp3_work, gp3_work_handler);
 
 	sys_put_le16(CTR_X16_MAP_VERSION, &data->map[CTR_X16_REG_MAP_VERSION]);
 	sys_put_le16(config->sleep_timeout, &data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
@@ -788,6 +843,14 @@ static int ctr_x16_init(const struct device *dev)
 	ret = gpio_pin_configure_dt(&config->wakeup_spec, GPIO_INPUT);
 	if (ret) {
 		LOG_ERR("Call `gpio_pin_configure_dt` failed: %d", ret);
+		return ret;
+	}
+
+	gpio_init_callback(&data->gp3_cb, gp3_handler, BIT(config->wakeup_spec.pin));
+
+	ret = gpio_add_callback_dt(&config->wakeup_spec, &data->gp3_cb);
+	if (ret) {
+		LOG_ERR("Call `gpio_add_callback_dt` failed: %d", ret);
 		return ret;
 	}
 

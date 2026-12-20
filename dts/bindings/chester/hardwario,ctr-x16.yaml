@@ -56,9 +56,10 @@ properties:
     type: int
     default: 1000
     description: |
-      Time (in milliseconds) after the last transaction on the dedicated bus before the bridge is
-      put to sleep, when it runs on battery with S1 closed; 0 keeps it awake. The host can
-      change it through the command block of the register map.
+      Time (in milliseconds) after the last transaction on the dedicated bus or the last bus
+      activity seen on GP3, whichever is later, before the bridge is put to sleep, when it runs on
+      battery with S1 closed; 0 keeps it awake. The host can change it through the command block
+      of the register map.
 
   vin-threshold:
     type: int

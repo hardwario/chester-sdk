@@ -23,6 +23,14 @@
 	pinctrl-names = "default", "sleep";
 };
 
+/* GP3 (P0.31) senses the host's bus activity with S1 closed: edge detection by the GPIO SENSE
+ * mechanism (PORT event), which draws less than a GPIOTE IN channel. An application that sets
+ * sense-edge-mask on gpio0 itself must keep this bit.
+ */
+&gpio0 {
+	sense-edge-mask = <(1 << 31)>;
+};
+
 &ctr_x16_a {
 	status = "okay";
 };
