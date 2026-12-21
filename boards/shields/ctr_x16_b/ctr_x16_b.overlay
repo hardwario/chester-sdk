@@ -37,6 +37,9 @@
  * policy-interval (10 s by default) later. With S1 closed the bridge sleeps after the sleep
  * timeout (0.3 uA typical) and the host's bus activity wakes it; R9 (330k, fitted on every unit)
  * then draws 9 to 10 uA from VDD whenever the bus idles high, more than the sleeping bridge.
+ * An unpowered host or a shorted DQ holds the bus low: the 2k2 pull-up of the bridge side then
+ * draws 1.36 mA (VDD 3.0 V) continuously, about 33 mAh a day, with S1 open or closed, and the
+ * firmware cannot switch it off.
  */
 
 &i2c1 {
