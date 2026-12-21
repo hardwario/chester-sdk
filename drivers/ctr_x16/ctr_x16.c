@@ -408,7 +408,7 @@ static void detect_s1(const struct device *dev)
 	}
 }
 
-/* Called with the lock held */
+/* Called with the lock held, from a thread (it sleeps) */
 static int do_wake(const struct device *dev)
 {
 	BUILD_ASSERT(WAKEUP_TIME_US >= GP3_SETTLE_US, "GP3 must settle before the next detection");
@@ -425,7 +425,8 @@ static int do_wake(const struct device *dev)
 		return ret;
 	}
 
-	k_busy_wait(WAKEUP_TIME_US);
+	/* Sleep, not spin: the policy runs this on the system work queue every interval */
+	k_usleep(WAKEUP_TIME_US);
 
 	set_bridge_awake(get_data(dev), true);
 
