@@ -55,6 +55,7 @@ properties:
     description: |
       Channel 0 of the ADS1013 that measures +VIN: ctr_x16_ads1013_4a with the address bridge S2
       connected (as delivered), ctr_x16_ads1013_49 with S2 cut. The driver uses only this address.
+      The shields say next to which modules S2 is cut.
 
   sleep-timeout:
     type: int

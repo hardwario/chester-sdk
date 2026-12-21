@@ -13,9 +13,14 @@
  * of its boost converter, so +VIN would land on a 1-Wire IO of the carrier. The SDK has no
  * CHESTER-C5 model, so no build-time check can catch it.
  *
- * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered).
- * The driver uses only the address of the devicetree and rejects another enabled I2C device at
- * that address at build time. With S2 cut, point its io-channels at the second address in the
+ * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered)
+ * and at 0x49 with S2 cut. Cut S2 only when the other slot holds a module that also uses 0x4a: a
+ * CHESTER-X3 set for slot B, a CHESTER-X17 as delivered (cut one of the two bridges) or the
+ * unreleased CHESTER-X15. Never cut it on a CHESTER-C5, which uses 0x49 itself (so the X16 cannot
+ * share a C5 with an X17 or an X3 set for slot B), or next to a CHESTER-X4, X10, X12 or X99, which
+ * use 0x49. The driver uses only the address of the devicetree and rejects another enabled I2C
+ * device at that address at build time; the check sees only the modules that the SDK describes,
+ * not the CHESTER-C5, X12, X15 or X99. With S2 cut, point its io-channels at 0x49 in the
  * application overlay:
  *
  *   &ctr_x16_a { io-channels = <&ctr_x16_ads1013_49 0>; };
