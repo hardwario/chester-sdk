@@ -1,0 +1,67 @@
+/*
+ * Copyright (c) 2026 HARDWARIO a.s.
+ *
+ * SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+ */
+
+/*
+ * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), the one free TWIS instance
+ * of the nRF52840: one CHESTER-X16 per CHESTER, and no other module may use instance 1 (i2c1 /
+ * spi1).
+ *
+ * On a CHESTER-C5 this is the only slot for the CHESTER-X16: slot A of the C5 wires its terminal
+ * lines to the carrier's DS2482-800 (see ctr_x16_a).
+ *
+ * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered)
+ * and at 0x49 with S2 cut. Cut S2 only when the other slot holds a module that also uses 0x4a: a
+ * CHESTER-X3 set for slot B, a CHESTER-X17 as delivered (cut one of the two bridges) or the
+ * unreleased CHESTER-X15. Never cut it on a CHESTER-C5, which uses 0x49 itself (so the X16 cannot
+ * share a C5 with an X17 or an X3 set for slot B), or next to a CHESTER-X4, X10, X12 or X99, which
+ * use 0x49. The driver uses only the address of the devicetree and rejects another enabled I2C
+ * device at that address at build time; the check sees only the modules that the SDK describes,
+ * not the CHESTER-C5, X12, X15 or X99. With S2 cut, point its io-channels at 0x49 in the
+ * application overlay:
+ *
+ *   &ctr_x16_b { io-channels = <&ctr_x16_ads1013_49 0>; };
+ *   &ctr_x16_ads1013_49 { status = "okay"; };
+ *   &ctr_x16_ads1013_4a { status = "disabled"; };
+ *
+ * The driver keeps GP3 (WAKEUP) an input and detects the solder bridge S1 (wake on bus activity)
+ * from it, so no overlay is needed for S1. With S1 closed GP3 is part of the host's 1-Wire bus:
+ * the ctr_gpio channels b0-b3 of this slot must stay unused, and no other code (the GPIO
+ * shell included) may make a GP pin of this slot an output.
+ *
+ * On battery (HPS.261005.01, Power policy): with S1 open, as delivered, nothing on the bus can
+ * wake the bridge, so the driver keeps it awake, 2.6 mA typical or about 62 mAh a day, and a
+ * host's Enable Sleep Mode (1Eh) takes the module off the bus until the next WAKEUP pulse, up to
+ * policy-interval (10 s by default) later. With S1 closed the bridge sleeps after the sleep
+ * timeout (0.3 uA typical) and the host's bus activity wakes it; R9 (330k, fitted on every unit)
+ * then draws 9 to 10 uA from VDD whenever the bus idles high, more than the sleeping bridge.
+ * An unpowered host or a shorted DQ holds the bus low: the 2k2 pull-up of the bridge side then
+ * draws 1.36 mA (VDD 3.0 V) continuously, about 33 mAh a day, with S1 open or closed, and the
+ * firmware cannot switch it off.
+ */
+
+&i2c1 {
+	compatible = "nordic,nrf-twis";
+	status = "okay";
+	pinctrl-0 = <&i2c1_x16_default_b>;
+	pinctrl-1 = <&i2c1_x16_sleep_b>;
+	pinctrl-names = "default", "sleep";
+};
+
+/* GP3 (P0.05) senses the host's bus activity with S1 closed: edge detection by the GPIO SENSE
+ * mechanism (PORT event), which draws less than a GPIOTE IN channel. An application that sets
+ * sense-edge-mask on gpio0 itself must keep this bit.
+ */
+&gpio0 {
+	sense-edge-mask = <(1 << 5)>;
+};
+
+&ctr_x16_b {
+	status = "okay";
+};
+
+&ctr_x16_ads1013_4a {
+	status = "okay";
+};

@@ -1,0 +1,83 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+description: |
+  HARDWARIO CHESTER-X16 (1-Wire Slave Interface) Driver
+
+  A DS28E17 bridge makes the CHESTER a device on a host's 1-Wire bus. The bridge is an I2C
+  controller on a dedicated bus (SCL on GP0, SDA on GP1) where the CHESTER answers as a target
+  (TWIS) with a register map. SLEEP (GP2, falling edge) puts the bridge to sleep, WAKEUP (GP3,
+  rising edge) wakes it. An ADS1013 on the system I2C bus measures the +VIN terminal through a
+  330k / 22k divider (1/16). One CHESTER-X16 per CHESTER: the nRF52840 has one free TWIS
+  instance.
+
+  The remote 1-Wire host repeats a reset that found no device (the first reset after sleep may
+  only wake the bridge), writes 00h with Write Configuration (D2h) after every power-up of the
+  bridge to set 100 kHz (the DS28E17 starts at 400 kHz) and never sets 900 kHz; see the host
+  requirements in include/chester/drivers/ctr_x16.h.
+
+compatible: "hardwario,ctr-x16"
+
+include: base.yaml
+
+properties:
+
+  i2c-target:
+    type: phandle
+    required: true
+    description: |
+      TWIS bus node (compatible "nordic,nrf-twis") of the dedicated bus, with the pins of the
+      slot in its pinctrl states
+
+  target-address:
+    type: int
+    default: 0x12
+    description: I2C target address of the CHESTER on the dedicated bus
+
+  sleep-gpios:
+    type: phandle-array
+    required: true
+    description: DS28E17 SLEEP (GP2), active low - a falling edge puts the bridge to sleep
+
+  wakeup-gpios:
+    type: phandle-array
+    required: true
+    description: |
+      DS28E17 WAKEUP (GP3) - a rising edge wakes the bridge. The driver keeps GP3 an input: with
+      the solder bridge S1 closed it is joined to the bridge side of the host's 1-Wire bus, which
+      wakes the bridge, and the driver detects that from GP3 reading high. With S1 open (as
+      delivered) the driver wakes the bridge with a pulse of the internal pull-up.
+
+  io-channels:
+    required: true
+    description: |
+      Channel 0 of the ADS1013 that measures +VIN: ctr_x16_ads1013_4a with the address bridge S2
+      connected (as delivered), ctr_x16_ads1013_49 with S2 cut. The driver uses only this address.
+      The shields say next to which modules S2 is cut.
+
+  sleep-timeout:
+    type: int
+    default: 1000
+    description: |
+      Time (in milliseconds) after the last transaction on the dedicated bus or the last bus
+      activity seen on GP3, whichever is later, before the bridge is put to sleep, when it runs on
+      battery with S1 closed; 0 keeps it awake, otherwise 250 to 65535. The host can change it
+      through the command block of the register map; a non-zero value it writes below 250 counts
+      as 250.
+
+  vin-threshold:
+    type: int
+    default: 5000
+    description: +VIN voltage (in millivolts) from which the CHESTER counts as externally supplied
+
+  policy-interval:
+    type: int
+    default: 10000
+    description: |
+      Interval (in milliseconds) of the power policy: +VIN measurement, the status block and,
+      with S1 open, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host. With S1
+      open the bridge stays awake on battery (2.6 mA typical, about 62 mAh a day), and after the
+      host's Enable Sleep Mode the module is off the host's bus for up to this interval.

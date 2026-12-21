@@ -1,0 +1,49 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+config CTR_X16
+	bool "HARDWARIO CHESTER-X16 (1-Wire Slave Interface) Driver"
+	select GPIO
+	select I2C
+	select I2C_TARGET
+	select I2C_TARGET_BUFFER_MODE
+	select ADC
+
+if CTR_X16
+
+# The TWIS shim copies every read into its own DMA buffer and drops a read that does not fit; the
+# driver offers the register map from the read address to its end (up to 256 bytes)
+config I2C_NRFX_TWIS_BUF_SIZE
+	default 256
+
+config CTR_X16_POWER_POLICY
+	bool "Run the power policy of the DS28E17 bridge"
+	default y
+	help
+	  With +VIN the bridge is kept awake. On battery with the solder bridge S1 closed (the driver
+	  sees it on GP3) it is put to sleep after the sleep timeout since the last transaction or
+	  the last bus activity seen on GP3, and the host's bus activity wakes it. With S1 open it is
+	  kept awake, 2.6 mA typical or about 62 mAh a day (a WAKEUP pulse every policy interval also
+	  undoes an Enable Sleep Mode command of the host, which leaves the module off the bus until
+	  then). Disable it to control the bridge with ctr_x16_wake() and ctr_x16_sleep() from the
+	  application.
+
+config CTR_X16_SHELL
+	bool "CTR_X16_SHELL"
+	depends on SHELL
+	default y
+
+config CTR_X16_INIT_PRIORITY
+	int "Init priority"
+	default 99
+	help
+	  Device driver initialization priority.
+
+module = CTR_X16
+module-str = ctr_x16
+source "subsys/logging/Kconfig.template.log_config"
+
+endif # CTR_X16
