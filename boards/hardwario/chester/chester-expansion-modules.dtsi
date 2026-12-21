@@ -93,6 +93,30 @@
 		compatible = "hardwario,ctr-x10";
 		status = "disabled";
 	};
+
+	/*
+	 * CHESTER-X17: GP0 = ADC_EN (input divider), GP1 = PWR_ON (5 V output), GP2 = EN_12V
+	 * (12 V output, made from the 5 V rail), GP3 not connected. The ADS1013 is at 0x4a with the
+	 * S1 solder bridge closed (default, either slot) and at 0x49 with S1 cut; io-channels points
+	 * at channel 0 of the node for the address of the module.
+	 */
+	ctr_x17_a: ctr_x17_a {
+		compatible = "hardwario,ctr-x17";
+		status = "disabled";
+		adc-en-gpios = <&gpio0 3 GPIO_ACTIVE_HIGH>;
+		pwr-on-gpios = <&gpio0 29 GPIO_ACTIVE_HIGH>;
+		en-12v-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		io-channels = <&ctr_x17_ads1013_4a 0>;
+	};
+
+	ctr_x17_b: ctr_x17_b {
+		compatible = "hardwario,ctr-x17";
+		status = "disabled";
+		adc-en-gpios = <&gpio0 28 GPIO_ACTIVE_HIGH>;
+		pwr-on-gpios = <&gpio0 30 GPIO_ACTIVE_HIGH>;
+		en-12v-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+		io-channels = <&ctr_x17_ads1013_4a 0>;
+	};
 };
 
 &i2c0 {
@@ -313,6 +337,44 @@
 		status = "disabled";
 		reg = <0x49>;
 		#io-channel-cells = <4>;
+	};
+
+	ctr_x17_ads1013_4a: ctr_x17_ads1013@4a {
+		compatible = "ti,ads1013";
+		status = "disabled";
+		reg = <0x4a>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#io-channel-cells = <1>;
+
+		/* AIN0-AIN1 differential (AIN1 grounded on the module), full scale 2.048 V */
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <12>;
+		};
+	};
+
+	ctr_x17_ads1013_49: ctr_x17_ads1013@49 {
+		compatible = "ti,ads1013";
+		status = "disabled";
+		reg = <0x49>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		#io-channel-cells = <1>;
+
+		/* AIN0-AIN1 differential (AIN1 grounded on the module), full scale 2.048 V */
+		channel@0 {
+			reg = <0>;
+			zephyr,gain = "ADC_GAIN_1";
+			zephyr,reference = "ADC_REF_INTERNAL";
+			zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+			zephyr,differential;
+			zephyr,resolution = <12>;
+		};
 	};
 
 	ctr_x12_sc16is740_a: uart@54 {

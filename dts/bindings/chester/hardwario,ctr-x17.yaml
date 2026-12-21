@@ -1,0 +1,77 @@
+#
+# Copyright (c) 2026 HARDWARIO a.s.
+#
+# SPDX-License-Identifier: LicenseRef-HARDWARIO-5-Clause
+#
+
+description: |
+  HARDWARIO CHESTER-X17 (DC/DC Converter w/ Switchable 5 V and 12 V Outputs) Driver
+
+  The 5 V output is a boost converter behind a load switch, enabled by PWR_ON (GP1). The 12 V
+  boost converter is fed from the 5 V rail through a second load switch, enabled by EN_12V (GP2),
+  so the 12 V output needs the 5 V output on. ADC_EN (GP0) connects the 180k / 10k divider on VIN,
+  the input voltage behind the input diode D1, to the ADS1013 for a measurement. GP3 is not
+  connected.
+
+compatible: "hardwario,ctr-x17"
+
+include: base.yaml
+
+properties:
+
+  adc-en-gpios:
+    type: phandle-array
+    required: true
+    description: VIN divider enable (ADC_EN, GP0)
+
+  pwr-on-gpios:
+    type: phandle-array
+    required: true
+    description: 5 V output enable (PWR_ON, GP1) - load switch and 5 V boost converter
+
+  en-12v-gpios:
+    type: phandle-array
+    required: true
+    description: 12 V output enable (EN_12V, GP2) - load switch of the 12 V boost converter
+
+  io-channels:
+    required: true
+    description: |
+      Channel 0 of the ADS1013 that measures VIN behind the input diode: ctr_x17_ads1013_4a with
+      the S1 solder bridge closed (default), ctr_x17_ads1013_49 with S1 cut.
+
+  output-12v-delay:
+    type: int
+    default: 10
+    description: |
+      Time (in milliseconds) between switching the 5 V output on and the 12 V output, when the
+      12 V output is requested while the 5 V output is off
+
+  adc-settle-time:
+    type: int
+    default: 2
+    description: Time (in milliseconds) between connecting the divider and the measurement
+
+  vin-line-threshold:
+    type: int
+    default: 1000
+    description: |
+      VIN behind the input diode (in millivolts) from which a line counts as connected; below it
+      the state is "no line"
+
+  vin-valid-min:
+    type: int
+    default: 5000
+    description: |
+      VIN (in millivolts) from which the reading is a valid line voltage; between
+      vin-line-threshold and this value the state is "unreliable". Hardware v1-rc2: after
+      unplugging, the input capacitors can hold VIN at up to 3.5 V for tens of seconds, and the
+      divider switch Q2 is fully on only above about 4.9 V (a 6 V line reads 5.4-5.7 V).
+
+  vin-valid-max:
+    type: int
+    default: 30000
+    description: |
+      VIN (in millivolts) above which the input counts as over-voltage. Hardware v1-rc2: the
+      step-down converter is rated 30 V and the gate of the divider switch Q2 reaches its 20 V
+      limit at about 31 V (input rating 6-28 V).
