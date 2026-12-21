@@ -62,6 +62,16 @@ const struct ctr_config_item items[] = {
 	CTR_CONFIG_ITEM_FLOAT("hygro-t-alarm-lo-hst", m_config_interim.hygro_t_alarm_lo_hst, 0.0f, 100.0f, "Get/Set hygro low temperature alarm hysteresis.", 0.0f),
 #endif /* defined(FEATURE_HARDWARE_CHESTER_S2) */
 
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+	CTR_CONFIG_ITEM_ENUM("rtd-type-a1", m_config_interim.rtd_type_a_1, ((const char*[]){"disabled", "pt100", "pt1000"}), "Get/Set RTD sensor type on channel A1 (disabled, pt100, pt1000)", APP_CONFIG_RTD_TYPE_A_PT1000),
+	CTR_CONFIG_ITEM_ENUM("rtd-type-a2", m_config_interim.rtd_type_a_2, ((const char*[]){"disabled", "pt100", "pt1000"}), "Get/Set RTD sensor type on channel A2 (disabled, pt100, pt1000)", APP_CONFIG_RTD_TYPE_A_PT1000),
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_A) */
+
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_B)
+	CTR_CONFIG_ITEM_ENUM("rtd-type-b1", m_config_interim.rtd_type_b_1, ((const char*[]){"disabled", "pt100", "pt1000"}), "Get/Set RTD sensor type on channel B1 (disabled, pt100, pt1000)", APP_CONFIG_RTD_TYPE_B_PT1000),
+	CTR_CONFIG_ITEM_ENUM("rtd-type-b2", m_config_interim.rtd_type_b_2, ((const char*[]){"disabled", "pt100", "pt1000"}), "Get/Set RTD sensor type on channel B2 (disabled, pt100, pt1000)", APP_CONFIG_RTD_TYPE_B_PT1000),
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_B) */
+
 	CTR_CONFIG_ITEM_ENUM("mode", m_config_interim.mode, ((const char*[]){"none", "lte", "lrw"}), "Set communication mode", APP_CONFIG_MODE_NONE),
 
 	/* ### Preserved code "config" (begin) */

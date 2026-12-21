@@ -587,6 +587,60 @@ int app_sensor_w1_therm_clear(void)
 
 #if defined(FEATURE_HARDWARE_CHESTER_RTD_A) || defined(FEATURE_HARDWARE_CHESTER_RTD_B)
 
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+static bool rtd_type_a_to_ctr(enum app_config_rtd_type_a value, enum ctr_rtd_type *type)
+{
+	switch (value) {
+	case APP_CONFIG_RTD_TYPE_A_PT100:
+		*type = CTR_RTD_TYPE_PT100;
+		return true;
+	case APP_CONFIG_RTD_TYPE_A_PT1000:
+		*type = CTR_RTD_TYPE_PT1000;
+		return true;
+	default:
+		return false;
+	}
+}
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_A) */
+
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_B)
+static bool rtd_type_b_to_ctr(enum app_config_rtd_type_b value, enum ctr_rtd_type *type)
+{
+	switch (value) {
+	case APP_CONFIG_RTD_TYPE_B_PT100:
+		*type = CTR_RTD_TYPE_PT100;
+		return true;
+	case APP_CONFIG_RTD_TYPE_B_PT1000:
+		*type = CTR_RTD_TYPE_PT1000;
+		return true;
+	default:
+		return false;
+	}
+}
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_B) */
+
+/* Sensor type configured for a channel (rtd-type-a1 ... rtd-type-b2).
+ * Returns false when the channel is disabled. */
+static bool rtd_therm_config_type(enum ctr_rtd_channel channel, enum ctr_rtd_type *type)
+{
+	switch (channel) {
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+	case CTR_RTD_CHANNEL_A1:
+		return rtd_type_a_to_ctr(g_app_config.rtd_type_a_1, type);
+	case CTR_RTD_CHANNEL_A2:
+		return rtd_type_a_to_ctr(g_app_config.rtd_type_a_2, type);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_A) */
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_B)
+	case CTR_RTD_CHANNEL_B1:
+		return rtd_type_b_to_ctr(g_app_config.rtd_type_b_1, type);
+	case CTR_RTD_CHANNEL_B2:
+		return rtd_type_b_to_ctr(g_app_config.rtd_type_b_2, type);
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_B) */
+	default:
+		return false;
+	}
+}
+
 int app_sensor_rtd_therm_sample(void)
 {
 	int ret;
@@ -602,9 +656,16 @@ int app_sensor_rtd_therm_sample(void)
 	};
 
 	for (int i = 0; i < APP_DATA_RTD_THERM_COUNT; i++) {
+		enum ctr_rtd_type type;
+
+		if (!rtd_therm_config_type(channel_lookup[i], &type)) {
+			/* Channel disabled: not measured, reported like an empty channel */
+			continue;
+		}
+
 		if (g_app_data.rtd_therm.sensor[i].sample_count < APP_DATA_MAX_SAMPLES) {
 			float temperature = NAN;
-			ret = ctr_rtd_read(channel_lookup[i], CTR_RTD_TYPE_PT1000, &temperature);
+			ret = ctr_rtd_read(channel_lookup[i], type, &temperature);
 
 			if (ret) {
 				LOG_WRN("Call `ctr_rtd_read` failed: %d", ret);

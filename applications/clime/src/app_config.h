@@ -27,6 +27,26 @@ enum app_config_mode {
 	APP_CONFIG_MODE_LRW = 2,
 };
 
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+
+enum app_config_rtd_type_a {
+	APP_CONFIG_RTD_TYPE_A_DISABLED = 0,
+	APP_CONFIG_RTD_TYPE_A_PT100 = 1,
+	APP_CONFIG_RTD_TYPE_A_PT1000 = 2,
+};
+
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_A) */
+
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_B)
+
+enum app_config_rtd_type_b {
+	APP_CONFIG_RTD_TYPE_B_DISABLED = 0,
+	APP_CONFIG_RTD_TYPE_B_PT100 = 1,
+	APP_CONFIG_RTD_TYPE_B_PT1000 = 2,
+};
+
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_B) */
+
 struct app_config {
 	int interval_sample;
 	int interval_aggreg;
@@ -56,6 +76,16 @@ struct app_config {
 	float hygro_t_alarm_lo_thr;
 	float hygro_t_alarm_lo_hst;
 #endif /* defined(FEATURE_HARDWARE_CHESTER_S2) */
+
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+	enum app_config_rtd_type_a rtd_type_a_1;
+	enum app_config_rtd_type_a rtd_type_a_2;
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_A) */
+
+#if defined(FEATURE_HARDWARE_CHESTER_RTD_B)
+	enum app_config_rtd_type_b rtd_type_b_1;
+	enum app_config_rtd_type_b rtd_type_b_2;
+#endif /* defined(FEATURE_HARDWARE_CHESTER_RTD_B) */
 
 	enum app_config_mode mode;
 

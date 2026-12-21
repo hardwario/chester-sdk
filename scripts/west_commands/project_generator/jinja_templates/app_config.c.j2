@@ -107,7 +107,7 @@ const struct ctr_config_item items[] = {
 			{%- else %}
 			{%- set val = param['valueset'][i % (param['valueset'] | length)] %}
 			{%- endif %}
-	CTR_CONFIG_ITEM_ENUM("{{ param['name'] | replace('{}', i + 1 )}}", m_config_interim.{{param['name'] | replace('-','_') | replace('{}', i + 1)}}, ((const char*[]){ {%- for e_var in param['valueset'] %}"{{e_var}}"{% if not loop.last %}, {% endif %}{% endfor -%} }), "Get/Set {{ param['name'] | replace('{}', i + 1 )}}", APP_CONFIG_{{ var | replace('{}', '') | upper}}{{val|  upper}}),
+	CTR_CONFIG_ITEM_ENUM("{{ param['name'] | replace('{}', i + 1 )}}", m_config_interim.{{ var | replace('{}', i + 1) }}, ((const char*[]){ {%- for e_var in param['valueset'] %}"{{e_var}}"{% if not loop.last %}, {% endif %}{% endfor -%} }), "{% if param['help'] %}{{ param['help'] | replace('{}', i + 1) }}{% else %}Get/Set {{ param['name'] | replace('{}', i + 1 )}}{% endif %}", APP_CONFIG_{{ var | replace('{}', '') | upper}}{{val|  upper}}),
 			{%- endfor -%}
 		{% elif param['related'] %}
 			{%- for related in param['related'] %}

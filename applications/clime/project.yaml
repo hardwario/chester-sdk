@@ -195,6 +195,28 @@ parameters:
   default: 0.0
   help: 'Get/Set hygro low temperature alarm hysteresis'
   depends_on: defined(FEATURE_HARDWARE_CHESTER_S2)
+- name: rtd-type-a{}
+  var: rtd_type_a_{}
+  type: enum
+  default: pt1000
+  count: 2
+  valueset:
+    - disabled
+    - pt100
+    - pt1000
+  help: 'Get/Set RTD sensor type on channel A{} (disabled, pt100, pt1000)'
+  depends_on: defined(FEATURE_HARDWARE_CHESTER_RTD_A)
+- name: rtd-type-b{}
+  var: rtd_type_b_{}
+  type: enum
+  default: pt1000
+  count: 2
+  valueset:
+    - disabled
+    - pt100
+    - pt1000
+  help: 'Get/Set RTD sensor type on channel B{} (disabled, pt100, pt1000)'
+  depends_on: defined(FEATURE_HARDWARE_CHESTER_RTD_B)
 commands:
   - name: sample
     callback: app_work_sample()
