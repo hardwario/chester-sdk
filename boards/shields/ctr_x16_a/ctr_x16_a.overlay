@@ -8,6 +8,11 @@
  * CHESTER-X16 in slot A. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
  * instance 1 (i2c1 / spi1).
  *
+ * Not on a CHESTER-C5: there the CHESTER-X16 goes in slot B only (ctr_x16_b). Slot A of the C5
+ * wires the terminal lines A1-A8 to the channels IO0-IO7 of its DS2482-800 and GP0A to the enable
+ * of its boost converter, so +VIN would land on a 1-Wire IO of the carrier. The SDK has no
+ * CHESTER-C5 model, so no build-time check can catch it.
+ *
  * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered).
  * The driver uses only the address of the devicetree and rejects another enabled I2C device at
  * that address at build time. With S2 cut, point its io-channels at the second address in the

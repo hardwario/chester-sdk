@@ -8,6 +8,9 @@
  * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
  * instance 1 (i2c1 / spi1).
  *
+ * On a CHESTER-C5 this is the only slot for the CHESTER-X16: slot A of the C5 wires its terminal
+ * lines to the carrier's DS2482-800 (see ctr_x16_a).
+ *
  * The ADS1013 that measures +VIN is at 0x4a with the address bridge S2 connected (as delivered).
  * The driver uses only the address of the devicetree and rejects another enabled I2C device at
  * that address at build time. With S2 cut, point its io-channels at the second address in the
