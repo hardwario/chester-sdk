@@ -11,7 +11,8 @@ description: |
   controller on a dedicated bus (SCL on GP0, SDA on GP1) where the CHESTER answers as a target
   (TWIS) with a register map. SLEEP (GP2, falling edge) puts the bridge to sleep, WAKEUP (GP3,
   rising edge) wakes it. An ADS1013 on the system I2C bus measures the +VIN terminal through a
-  330k / 22k divider (1/16).
+  330k / 22k divider (1/16). One CHESTER-X16 per CHESTER: the nRF52840 has one free TWIS
+  instance.
 
   The remote 1-Wire host repeats a reset that found no device (the first reset after sleep may
   only wake the bridge), writes 00h with Write Configuration (D2h) after every power-up of the

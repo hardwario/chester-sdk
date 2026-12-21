@@ -26,8 +26,9 @@ extern "C" {
  *
  * The CHESTER-X16 makes the CHESTER a device on a host's 1-Wire bus. The host talks to the
  * DS28E17 bridge of the module, which reads and writes the CHESTER as an I2C target at 0x12 on
- * a dedicated bus. The CHESTER answers with a register map of 256 bytes, little-endian, in four
- * blocks (HPS.261005.01, Data Model):
+ * a dedicated bus (one CHESTER-X16 per CHESTER: the nRF52840 has one free TWIS instance). The
+ * CHESTER answers with a register map of 256 bytes, little-endian, in four blocks (HPS.261005.01,
+ * Data Model):
  *
  * - 0x00 identity, 0x20 status: kept by the driver,
  * - 0x40 measurements: filled by the application with ctr_x16_set_measurements(),

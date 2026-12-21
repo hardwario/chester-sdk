@@ -5,8 +5,9 @@
  */
 
 /*
- * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), so no other module may use
- * instance 1 (i2c1 / spi1).
+ * CHESTER-X16 in slot B. The dedicated I2C bus runs on TWIS1 (i2c1), the one free TWIS instance
+ * of the nRF52840: one CHESTER-X16 per CHESTER, and no other module may use instance 1 (i2c1 /
+ * spi1).
  *
  * On a CHESTER-C5 this is the only slot for the CHESTER-X16: slot A of the C5 wires its terminal
  * lines to the carrier's DS2482-800 (see ctr_x16_a).

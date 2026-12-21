@@ -941,9 +941,10 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 
 DT_INST_FOREACH_STATUS_OKAY(CTR_X16_INIT)
 
-/* One TWIS instance is free on the nRF52840: one CHESTER-X16 per CHESTER */
+/* One CHESTER-X16 per CHESTER: both slots use TWIS1, the one free TWIS instance of the nRF52840 */
 BUILD_ASSERT(DT_NUM_INST_STATUS_OKAY(DT_DRV_COMPAT) <= 1,
-	     "Only one CHESTER-X16 (ctr_x16_a or ctr_x16_b) can be enabled");
+	     "One CHESTER-X16 per CHESTER (ctr_x16_a or ctr_x16_b): the nRF52840 has one free TWIS "
+	     "instance");
 
 #if defined(CONFIG_I2C_NRFX_TWIS)
 /* A read offers the map from the read address to its end; the TWIS shim drops a longer one */
