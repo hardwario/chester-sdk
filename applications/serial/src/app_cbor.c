@@ -27,6 +27,7 @@
 #include "drivers/drv_piketronic_rpp.h"
 #include "drivers/drv_piketronic_rppu.h"
 #include "drivers/drv_solax_g3.h"
+#include "drivers/drv_sdm630mct.h"
 
 /* CHESTER includes */
 #include <chester/ctr_info.h>
@@ -107,6 +108,16 @@ static int encode_device_microsens(zcbor_state_t *zs, struct app_driver_slot *sl
 	return 0;
 }
 
+/* Put a scaled float as int32, or null when the value is NaN (casting NaN to int is UB) */
+static void put_scaled_i32(zcbor_state_t *zs, float value, float scale)
+{
+	if (isnan(value)) {
+		zcbor_nil_put(zs, NULL);
+	} else {
+		zcbor_int32_put(zs, (int32_t)(value * scale));
+	}
+}
+
 static int encode_device_or_we_504(zcbor_state_t *zs, struct app_driver_slot *slot, uint32_t first,
 				   uint32_t end)
 {
@@ -126,10 +137,10 @@ static int encode_device_or_we_504(zcbor_state_t *zs, struct app_driver_slot *sl
 		zcbor_uint64_put(zs, sample->timestamp);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage * 100.f));
+		put_scaled_i32(zs, sample->voltage, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT);
-		zcbor_int32_put(zs, (int32_t)(sample->current * 1000.f));
+		put_scaled_i32(zs, sample->current, 1000.f);
 
 		/* Power/energy/PF as native float32 (kW, kVA, kvar, kWh, dimensionless) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER);
@@ -145,7 +156,7 @@ static int encode_device_or_we_504(zcbor_state_t *zs, struct app_driver_slot *sl
 		zcbor_float32_put(zs, sample->power_factor);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
-		zcbor_int32_put(zs, (int32_t)(sample->frequency * 100.f));
+		put_scaled_i32(zs, sample->frequency, 100.f);
 
 		/* OR-WE-504 reads only active import (no export register) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_IN);
@@ -178,22 +189,22 @@ static int encode_device_or_we_516(zcbor_state_t *zs, struct app_driver_slot *sl
 		zcbor_uint64_put(zs, sample->timestamp);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l1 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l1, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l2 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l2, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l3 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l3, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l1 * 1000.f));
+		put_scaled_i32(zs, sample->current_l1, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l2 * 1000.f));
+		put_scaled_i32(zs, sample->current_l2, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l3 * 1000.f));
+		put_scaled_i32(zs, sample->current_l3, 1000.f);
 
 		/* OR-WE-516 power/energy as native float32 (kW, kVA, kvar, kWh) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L1);
@@ -227,7 +238,7 @@ static int encode_device_or_we_516(zcbor_state_t *zs, struct app_driver_slot *sl
 		zcbor_float32_put(zs, sample->power_factor_l3);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
-		zcbor_int32_put(zs, (int32_t)(sample->frequency * 100.f));
+		put_scaled_i32(zs, sample->frequency, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY);
 		zcbor_float32_put(zs, sample->energy);
@@ -265,10 +276,10 @@ static int encode_device_em1xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 		zcbor_uint64_put(zs, sample->timestamp);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage * 100.f));
+		put_scaled_i32(zs, sample->voltage, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT);
-		zcbor_int32_put(zs, (int32_t)(sample->current * 1000.f));
+		put_scaled_i32(zs, sample->current, 1000.f);
 
 		/* EM1XX power/energy/PF as native float32 (kW, kVA, kvar, kWh, dim) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER);
@@ -284,7 +295,7 @@ static int encode_device_em1xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 		zcbor_float32_put(zs, sample->power_factor);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
-		zcbor_int32_put(zs, (int32_t)(sample->frequency * 100.f));
+		put_scaled_i32(zs, sample->frequency, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_IN);
 		zcbor_float32_put(zs, sample->energy_in);
@@ -319,7 +330,7 @@ static int encode_device_em5xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 		zcbor_uint64_put(zs, sample->timestamp);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT);
-		zcbor_int32_put(zs, (int32_t)(sample->current * 1000.f));
+		put_scaled_i32(zs, sample->current, 1000.f);
 
 		/* EM5XX power/energy/PF as native float32 (kW, kVA, kvar, kWh, dim) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER);
@@ -335,7 +346,7 @@ static int encode_device_em5xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 		zcbor_float32_put(zs, sample->power_factor);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
-		zcbor_int32_put(zs, (int32_t)(sample->frequency * 100.f));
+		put_scaled_i32(zs, sample->frequency, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_IN);
 		zcbor_float32_put(zs, sample->energy_in);
@@ -345,22 +356,22 @@ static int encode_device_em5xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 
 		/* Per-phase data */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l1 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l1, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l2 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l2, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l3 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l3, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l1 * 1000.f));
+		put_scaled_i32(zs, sample->current_l1, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l2 * 1000.f));
+		put_scaled_i32(zs, sample->current_l2, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l3 * 1000.f));
+		put_scaled_i32(zs, sample->current_l3, 1000.f);
 
 		/* Per-phase power as native float32 (kW) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L1);
@@ -373,6 +384,90 @@ static int encode_device_em5xx(zcbor_state_t *zs, struct app_driver_slot *slot, 
 		zcbor_float32_put(zs, sample->power_l3);
 
 		/* Per-phase power factor as native float32 */
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_FACTOR_L1);
+		zcbor_float32_put(zs, sample->power_factor_l1);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_FACTOR_L2);
+		zcbor_float32_put(zs, sample->power_factor_l2);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_FACTOR_L3);
+		zcbor_float32_put(zs, sample->power_factor_l3);
+
+		zcbor_map_end_encode(zs, ZCBOR_VALUE_IS_INDEFINITE_LENGTH);
+	}
+
+	zcbor_list_end_encode(zs, ZCBOR_VALUE_IS_INDEFINITE_LENGTH);
+
+	return 0;
+}
+
+static int encode_device_sdm630mct(zcbor_state_t *zs, struct app_driver_slot *slot, uint32_t first,
+				   uint32_t end)
+{
+	if (first == end) {
+		return 0;
+	}
+
+	zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA);
+	zcbor_list_start_encode(zs, ZCBOR_VALUE_IS_INDEFINITE_LENGTH);
+
+	for (uint32_t seq = first; seq != end; seq++) {
+		const struct sdm630mct_sample *sample = app_driver_rec_get(slot, seq);
+
+		zcbor_map_start_encode(zs, ZCBOR_VALUE_IS_INDEFINITE_LENGTH);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__TIMESTAMP);
+		zcbor_uint64_put(zs, sample->timestamp);
+
+		/* Power/energy/PF as native float32 (kW, kVA, kvar, kWh, dimensionless) */
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER);
+		zcbor_float32_put(zs, sample->power);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_APPARENT);
+		zcbor_float32_put(zs, sample->power_apparent);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_REACTIVE);
+		zcbor_float32_put(zs, sample->power_reactive);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_FACTOR);
+		zcbor_float32_put(zs, sample->power_factor);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
+		put_scaled_i32(zs, sample->frequency, 100.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_IN);
+		zcbor_float32_put(zs, sample->energy_in);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_OUT);
+		zcbor_float32_put(zs, sample->energy_out);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L1);
+		put_scaled_i32(zs, sample->voltage_l1, 100.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L2);
+		put_scaled_i32(zs, sample->voltage_l2, 100.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L3);
+		put_scaled_i32(zs, sample->voltage_l3, 100.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L1);
+		put_scaled_i32(zs, sample->current_l1, 1000.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L2);
+		put_scaled_i32(zs, sample->current_l2, 1000.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L3);
+		put_scaled_i32(zs, sample->current_l3, 1000.f);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L1);
+		zcbor_float32_put(zs, sample->power_l1);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L2);
+		zcbor_float32_put(zs, sample->power_l2);
+
+		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L3);
+		zcbor_float32_put(zs, sample->power_l3);
+
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_FACTOR_L1);
 		zcbor_float32_put(zs, sample->power_factor_l1);
 
@@ -409,22 +504,22 @@ static int encode_device_iem3000(zcbor_state_t *zs, struct app_driver_slot *slot
 		zcbor_uint64_put(zs, sample->timestamp);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l1 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l1, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l2 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l2, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__VOLTAGE_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->voltage_l3 * 100.f));
+		put_scaled_i32(zs, sample->voltage_l3, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L1);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l1 * 1000.f));
+		put_scaled_i32(zs, sample->current_l1, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L2);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l2 * 1000.f));
+		put_scaled_i32(zs, sample->current_l2, 1000.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__CURRENT_L3);
-		zcbor_int32_put(zs, (int32_t)(sample->current_l3 * 1000.f));
+		put_scaled_i32(zs, sample->current_l3, 1000.f);
 
 		/* iEM3000 power/energy/PF as native float32 (kW, kVA, kvar, kWh, dim) */
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__POWER_L1);
@@ -449,7 +544,7 @@ static int encode_device_iem3000(zcbor_state_t *zs, struct app_driver_slot *slot
 		zcbor_float32_put(zs, sample->power_factor);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__FREQUENCY);
-		zcbor_int32_put(zs, (int32_t)(sample->frequency * 100.f));
+		put_scaled_i32(zs, sample->frequency, 100.f);
 
 		zcbor_uint32_put(zs, CODEC_KEY_E_DEVICES__DATA__ENERGY_IN);
 		zcbor_float32_put(zs, sample->energy_in);
@@ -818,6 +913,9 @@ static void encode_device_data(zcbor_state_t *zs, int idx, enum app_device_type 
 		break;
 	case APP_DEVICE_TYPE_EM5XX:
 		encode_device_em5xx(zs, slot, first, end);
+		break;
+	case APP_DEVICE_TYPE_SDM630MCT:
+		encode_device_sdm630mct(zs, slot, first, end);
 		break;
 	case APP_DEVICE_TYPE_IEM3000:
 		encode_device_iem3000(zs, slot, first, end);

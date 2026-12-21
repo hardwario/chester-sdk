@@ -76,6 +76,7 @@ static const char *const m_type_names[] = {
 	[APP_DEVICE_TYPE_PIKETRONIC_RPPU] = "piketronic_u",
 	[APP_DEVICE_TYPE_SENSECAP_S500] = "sensecap_s500",
 	[APP_DEVICE_TYPE_SENSECAP_S700] = "sensecap_s700",
+	[APP_DEVICE_TYPE_SDM630MCT] = "sdm630mct",
 };
 
 const struct app_device_driver *app_device_find_driver(enum app_device_type type)
@@ -91,6 +92,8 @@ const struct app_device_driver *app_device_find_driver(enum app_device_type type
 		return &or_we_516_driver;
 	case APP_DEVICE_TYPE_EM5XX:
 		return &em5xx_driver;
+	case APP_DEVICE_TYPE_SDM630MCT:
+		return &sdm630mct_driver;
 	case APP_DEVICE_TYPE_IEM3000:
 		return &iem3000_driver;
 	case APP_DEVICE_TYPE_PROMAG_MF7S:
@@ -945,6 +948,9 @@ enum app_device_type app_device_type_from_name(const char *name)
 	if (strcmp(name, "em540") == 0) {
 		return APP_DEVICE_TYPE_EM5XX;
 	}
+	if (strcmp(name, "sdm630") == 0) {
+		return APP_DEVICE_TYPE_SDM630MCT;
+	}
 	if (strcmp(name, "promag") == 0) {
 		return APP_DEVICE_TYPE_PROMAG_MF7S;
 	}
@@ -1135,6 +1141,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sub_device,
 	SHELL_CMD(or_we_516, &or_we_516_shell_cmds, "Orno OR-WE-516 3-phase meter commands.", NULL),
 	SHELL_CMD(em5xx, &em5xx_shell_cmds, "Carlo Gavazzi EM5XX (EM540) 3-phase meter commands.", NULL),
 	SHELL_CMD(iem3000, &iem3000_shell_cmds, "Schneider iEM3000 3-phase meter commands.", NULL),
+	SHELL_CMD(sdm630mct, &sdm630mct_shell_cmds, "Eastron SDM630MCT 3-phase meter commands.", NULL),
 	SHELL_CMD(promag_mf7s, &promag_mf7s_shell_cmds, "Promag MF7S RFID reader commands.", NULL),
 	SHELL_CMD(flowt_ft201, &flowt_ft201_shell_cmds, "FlowT FT201 ultrasonic flowmeter commands.", NULL),
 	SHELL_CMD(piketronic, &piketronic_rpp_shell_cmds, "Piketronic RPP-R radon probe commands.", NULL),

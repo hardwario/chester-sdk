@@ -23,6 +23,7 @@
 #include "drivers/drv_piketronic_rpp.h"
 #include "drivers/drv_piketronic_rppu.h"
 #include "drivers/drv_solax_g3.h"
+#include "drivers/drv_sdm630mct.h"
 
 #include <chester/ctr_buf.h>
 #include <chester/ctr_encode_lrw.h>
@@ -107,6 +108,9 @@ static inline int encode_energy_wh(struct ctr_buf *buf, bool valid, float kwh)
  *   OR-WE-516 (13×Float16 + 2×U32 Wh = 34 bytes):
  *     Same as EM530
  *
+ *   SDM630MCT (11×Float16 + 2×U32 Wh = 30 bytes):
+ *     Same data and order as EM530 (the decoder reads both the same way)
+ *
  *   Piketronic RPP-R (4×Float16 = 8 bytes):
  *     radon 1 h avg, radon 1 day avg, temperature, humidity
  *
@@ -123,6 +127,7 @@ static inline int encode_energy_wh(struct ctr_buf *buf, bool valid, float kwh)
  * Size of one device block (header + data):
  *   EM111/OR-WE-504:  4 + 16 = 20 bytes
  *   EM530/OR-WE-516:  4 + 34 = 38 bytes
+ *   SDM630MCT:        4 + 30 = 34 bytes
  *   MicroSENS:        4 +  6 = 10 bytes
  *   Piketronic RPP-R: 4 +  8 = 12 bytes
  *   Piketronic RPP-U: 4 + 10 = 14 bytes
@@ -253,6 +258,29 @@ static int encode_items(struct ctr_buf *buf, const struct app_driver_slot *slot)
 #define ENCODE_OR_WE_516_FLOAT16(buf)                                                              \
 	do {                                                                                       \
 		const struct app_data_or_we_516 *d = or_we_516_get_data(slot);                     \
+		/* Per-phase voltages */                                                           \
+		ret |= encode_float16_le(buf, d->valid ? d->voltage_l1 : NAN);                     \
+		ret |= encode_float16_le(buf, d->valid ? d->voltage_l2 : NAN);                     \
+		ret |= encode_float16_le(buf, d->valid ? d->voltage_l3 : NAN);                     \
+		/* Per-phase currents */                                                           \
+		ret |= encode_float16_le(buf, d->valid ? d->current_l1 : NAN);                     \
+		ret |= encode_float16_le(buf, d->valid ? d->current_l2 : NAN);                     \
+		ret |= encode_float16_le(buf, d->valid ? d->current_l3 : NAN);                     \
+		/* Per-phase powers */                                                             \
+		ret |= encode_float16_le(buf, d->valid ? d->power_l1 : NAN);                       \
+		ret |= encode_float16_le(buf, d->valid ? d->power_l2 : NAN);                       \
+		ret |= encode_float16_le(buf, d->valid ? d->power_l3 : NAN);                       \
+		/* Totals */                                                                       \
+		ret |= encode_float16_le(buf, d->valid ? d->power : NAN);                          \
+		ret |= encode_float16_le(buf, d->valid ? d->frequency : NAN);                      \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_in);                              \
+		ret |= encode_energy_wh(buf, d->valid, d->energy_out);                             \
+	} while (0)
+
+/* SDM630MCT three-phase encoding macro (11×Float16 + 2×U32 = 30 bytes), same as EM5XX */
+#define ENCODE_SDM630MCT_FLOAT16(buf)                                                              \
+	do {                                                                                       \
+		const struct app_data_sdm630mct *d = sdm630mct_get_data(slot);                     \
 		/* Per-phase voltages */                                                           \
 		ret |= encode_float16_le(buf, d->valid ? d->voltage_l1 : NAN);                     \
 		ret |= encode_float16_le(buf, d->valid ? d->voltage_l2 : NAN);                     \
@@ -518,6 +546,9 @@ int app_lrw_encode_multi(struct ctr_buf *buf, int start_idx, int *next_idx, uint
 			break;
 		case APP_DEVICE_TYPE_OR_WE_516:
 			ENCODE_OR_WE_516_FLOAT16(buf); /* 34 bytes */
+			break;
+		case APP_DEVICE_TYPE_SDM630MCT:
+			ENCODE_SDM630MCT_FLOAT16(buf); /* 30 bytes */
 			break;
 		case APP_DEVICE_TYPE_IEM3000:
 			ENCODE_IEM3000_FLOAT16(buf); /* 30 bytes */

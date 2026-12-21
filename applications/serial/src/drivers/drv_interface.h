@@ -200,6 +200,7 @@ extern const struct app_device_driver em1xx_driver;
 extern const struct app_device_driver or_we_516_driver;
 extern const struct app_device_driver em5xx_driver;
 extern const struct app_device_driver iem3000_driver;
+extern const struct app_device_driver sdm630mct_driver;
 
 /* Promag MF7S RFID reader driver */
 extern const struct app_device_driver promag_mf7s_driver;
@@ -231,6 +232,7 @@ extern const union shell_cmd_entry em1xx_shell_cmds;
 extern const union shell_cmd_entry or_we_516_shell_cmds;
 extern const union shell_cmd_entry em5xx_shell_cmds;
 extern const union shell_cmd_entry iem3000_shell_cmds;
+extern const union shell_cmd_entry sdm630mct_shell_cmds;
 extern const union shell_cmd_entry promag_mf7s_shell_cmds;
 extern const union shell_cmd_entry flowt_ft201_shell_cmds;
 extern const union shell_cmd_entry piketronic_rpp_shell_cmds;

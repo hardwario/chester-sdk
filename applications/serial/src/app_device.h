@@ -45,6 +45,7 @@ enum app_device_type {
 	APP_DEVICE_TYPE_PIKETRONIC_RPPU = 15, /* Piketronic RPP-U radon probe (UART variant) */
 	APP_DEVICE_TYPE_SENSECAP_S500 = 16, /* Seeed SenseCAP S500 weather station */
 	APP_DEVICE_TYPE_SENSECAP_S700 = 17, /* Seeed SenseCAP S700 weather station */
+	APP_DEVICE_TYPE_SDM630MCT = 18, /* Eastron SDM630MCT 3-phase (CT connected) */
 	APP_DEVICE_TYPE_COUNT, /* Number of types */
 };
 

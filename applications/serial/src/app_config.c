@@ -163,8 +163,9 @@ static int device_parse_cb(const struct shell *shell, char *argv,
 		shell_error(shell, "Invalid format. Use: type[,addr[,timeout]]");
 		shell_print(shell, "  Modbus types: generic, cubic_6303, em1xx, em5xx,");
 		shell_print(shell, "         flowt_ft201, iem3000, lambrecht, or_we_504,");
-		shell_print(shell, "         or_we_516, piketronic, sensecap_s1000,");
-		shell_print(shell, "         sensecap_s500, sensecap_s700, solax_g3");
+		shell_print(shell, "         or_we_516, piketronic, sdm630mct,");
+		shell_print(shell, "         sensecap_s1000, sensecap_s500, sensecap_s700,");
+		shell_print(shell, "         solax_g3");
 		shell_print(shell, "  UART types:   microsens_180hs, piketronic_u, promag_mf7s");
 		shell_print(shell, "  none:  clears the slot");
 		shell_print(shell, "  addr:  1-247 (required for Modbus mode)");

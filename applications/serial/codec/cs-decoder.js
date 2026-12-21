@@ -16,6 +16,8 @@
  *   - Single-phase (EM1XX, OR-WE-504): 12 bytes (6x Float16)
  *   - Three-phase (EM5XX, OR-WE-516): 30 bytes (15x Float16)
  *   - Three-phase (iEM3000): 26 bytes (13x Float16)
+ *   - Three-phase (SDM630MCT): 30 bytes (11x Float16 + 2x U32 Wh), same layout and output
+ *     as EM5XX in payload v4
  *   - MicroSENS 180-HS: 6 bytes (3x INT16)
  *   - Promag MF7S: 10 bytes (4B UID + 4B timestamp + 2B counter)
  *   - FlowT FT201: 13 bytes (6x Float16 + 1B signal quality)
@@ -47,6 +49,7 @@ var DEVICE_TYPE_SOLAX_G3 = 14;
 var DEVICE_TYPE_PIKETRONIC_RPPU = 15;
 var DEVICE_TYPE_SENSECAP_S500 = 16;
 var DEVICE_TYPE_SENSECAP_S700 = 17;
+var DEVICE_TYPE_SDM630MCT = 18;
 
 // ChirpStack v4
 function decodeUplink(input) {
@@ -237,6 +240,11 @@ function decode_serial_device(version) {
       } else {
         decode_em5xx(device.data); // Legacy INT16
       }
+      break;
+    case DEVICE_TYPE_SDM630MCT:
+      // Sent only by firmware with payload v4 (U32 Wh energies), same block as EM5XX
+      device.type_name = "sdm630mct";
+      decode_em5xx_float16(device.data);
       break;
     case DEVICE_TYPE_OR_WE_504:
       device.type_name = "or_we_504";
