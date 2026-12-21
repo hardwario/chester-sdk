@@ -205,6 +205,11 @@ static inline int ctr_x16_set_measurements(const struct device *dev, const void 
 /**
  * @brief Set the battery voltage of the status block (0 = unknown).
  *
+ * While the power source is CTR_X16_POWER_SOURCE_VIN, write 0 or keep the last value measured on
+ * battery. On a CHESTER-M the battery measurement (ctr_batt) reads the +V rail, which the
+ * CHESTER-X16 drives at about 4.0 to 4.5 V while +VIN is present, and its load test loads the
+ * output of the module, not the cells.
+ *
  * @retval 0 on success
  * @retval -EINVAL for a negative voltage or one above 65535 mV
  */
