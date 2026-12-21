@@ -82,7 +82,11 @@ extern "C" {
 #define CTR_X16_MEAS_DATA_MAX     (0x80 - CTR_X16_REG_MEAS_DATA)
 
 /* Command block (written by the host) */
-/** u16: sleep timeout of the bridge in milliseconds on battery with S1 closed; 0 = awake */
+/**
+ * u16: sleep timeout of the bridge in milliseconds on battery with S1 closed; 0 = awake. A
+ * non-zero value below 250 counts as 250: the bridge may still be sending the data of its last
+ * I2C read to the host.
+ */
 #define CTR_X16_REG_SLEEP_TIMEOUT 0x80
 /** u8: write non-zero to ask the application for a measurement; reads 1 until it is handled */
 #define CTR_X16_REG_MEAS_REQUEST  0x82
@@ -119,7 +123,7 @@ struct ctr_x16_status {
 	bool bridge_awake;
 	/** S1 is closed (seen on GP3): the host's bus activity wakes the bridge */
 	bool wake_on_bus;
-	/** Current sleep timeout in milliseconds */
+	/** Sleep timeout in use in milliseconds (0 = awake, otherwise at least 250) */
 	int sleep_timeout_ms;
 	/** Number of transactions on the dedicated bus since start */
 	uint32_t transactions;

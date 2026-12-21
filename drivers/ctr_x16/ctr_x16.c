@@ -52,6 +52,11 @@ LOG_MODULE_REGISTER(ctr_x16, CONFIG_CTR_X16_LOG_LEVEL);
  */
 #define GP3_SETTLE_US 60
 
+/* Floor of a non-zero sleep timeout: after its I2C read the bridge may still send the data over
+ * 1-Wire to the host for a while (255 bytes take about 156 ms at standard speed)
+ */
+#define SLEEP_TIMEOUT_MIN_MS 250
+
 /* Delay of the first run of the power policy after start */
 #define POLICY_FIRST_RUN_MS 100
 
@@ -145,10 +150,18 @@ static void fill_dynamic(struct ctr_x16_data *data, uint8_t *map)
 	sys_put_le32(age_s(data->meas_timestamp, now), &map[CTR_X16_REG_MEAS_AGE]);
 }
 
+/* Called with the map lock held: the sleep timeout in use, 0 = keep the bridge awake */
+static int read_sleep_timeout(struct ctr_x16_data *data)
+{
+	int timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+
+	return timeout ? MAX(timeout, SLEEP_TIMEOUT_MIN_MS) : 0;
+}
+
 static int get_sleep_timeout(struct ctr_x16_data *data)
 {
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
-	int timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	int timeout = read_sleep_timeout(data);
 	k_spin_unlock(&data->map_lock, key);
 
 	return timeout;
@@ -216,7 +229,7 @@ static void on_buf_write_received(struct i2c_target_config *config, uint8_t *ptr
 		}
 	}
 
-	timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	timeout = read_sleep_timeout(data);
 
 	k_spin_unlock(&data->map_lock, key);
 
@@ -244,7 +257,7 @@ static int on_buf_read_requested(struct i2c_target_config *config, uint8_t **ptr
 	memcpy(data->tx_buf, data->map, sizeof(data->tx_buf));
 	fill_dynamic(data, data->tx_buf);
 	pointer = data->pointer;
-	timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	timeout = read_sleep_timeout(data);
 
 	k_spin_unlock(&data->map_lock, key);
 
@@ -328,7 +341,7 @@ static void gp3_handler(const struct device *port, struct gpio_callback *cb, gpi
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
 	data->last_activity = k_uptime_get();
 	data->bridge_awake = true;
-	int timeout = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	int timeout = read_sleep_timeout(data);
 	k_spin_unlock(&data->map_lock, key);
 
 	/* Restart the sleep countdown (the work checks the policy) */
@@ -741,7 +754,7 @@ static int ctr_x16_get_status_(const struct device *dev, struct ctr_x16_status *
 
 	k_spinlock_key_t key = k_spin_lock(&data->map_lock);
 	status->bridge_awake = data->bridge_awake;
-	status->sleep_timeout_ms = sys_get_le16(&data->map[CTR_X16_REG_SLEEP_TIMEOUT]);
+	status->sleep_timeout_ms = read_sleep_timeout(data);
 	status->transactions = data->transactions;
 	status->last_transaction_age_ms =
 		data->last_transaction < 0 ? -1 : k_uptime_get() - data->last_transaction;
@@ -908,6 +921,10 @@ static const struct ctr_x16_driver_api ctr_x16_driver_api = {
 	BUILD_ASSERT(CTR_X16_ADC_ADDR_USERS(n) <= 1,                                               \
 		     "CHESTER-X16: another enabled I2C device uses the address of its ADS1013 "    \
 		     "(see the shield for the S2 cut)");                                           \
+	BUILD_ASSERT(DT_INST_PROP(n, sleep_timeout) == 0 ||                                        \
+			     IN_RANGE(DT_INST_PROP(n, sleep_timeout), SLEEP_TIMEOUT_MIN_MS,        \
+				      UINT16_MAX),                                                 \
+		     "CHESTER-X16: sleep-timeout must be 0 or 250 to 65535 ms");                   \
 	static const struct ctr_x16_config inst_##n##_config = {                                   \
 		.i2c_target_dev = DEVICE_DT_GET(DT_INST_PHANDLE(n, i2c_target)),                   \
 		.target_address = DT_INST_PROP(n, target_address),                                 \
