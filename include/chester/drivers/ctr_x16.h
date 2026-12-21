@@ -237,6 +237,10 @@ static inline int ctr_x16_set_meas_request_cb(const struct device *dev, ctr_x16_
  * address; no other address is tried, because it may belong to another module. The divider sits
  * ahead of the input diode, so the value is the terminal voltage. Also updates the status block.
  *
+ * Accuracy: about +-1 % over temperature at the top of the range (divider ratio +-0.19 %, the
+ * different temperature coefficients of its two resistors up to about +-0.5 % at -20 and +60 C,
+ * ADS1013 gain error up to 0.25 %). The driver applies the nominal ratio 1/16 without correction.
+ *
  * @retval 0 on success
  * @retval -EIO when the ADS1013 does not answer or the read fails
  * @retval -ERANGE when +VIN is at or above the measurement range (value still written)
