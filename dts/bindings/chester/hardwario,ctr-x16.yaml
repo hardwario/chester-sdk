@@ -13,6 +13,11 @@ description: |
   rising edge) wakes it. An ADS1013 on the system I2C bus measures the +VIN terminal through a
   330k / 22k divider (1/16).
 
+  The remote 1-Wire host repeats a reset that found no device (the first reset after sleep may
+  only wake the bridge), writes 00h with Write Configuration (D2h) after every power-up of the
+  bridge to set 100 kHz (the DS28E17 starts at 400 kHz) and never sets 900 kHz; see the host
+  requirements in include/chester/drivers/ctr_x16.h.
+
 compatible: "hardwario,ctr-x16"
 
 include: base.yaml

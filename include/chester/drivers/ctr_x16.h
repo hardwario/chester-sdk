@@ -37,6 +37,20 @@ extern "C" {
  * then up to 255 bytes from it. It writes with Write Data With Stop (4Bh): the register address,
  * then the data; only the command block takes data. A read without a write (87h) starts at the
  * address of the last write. New fields are only appended and the map version is raised.
+ *
+ * Host requirements (HPS.261005.01, What the host must do). The remote 1-Wire host:
+ *
+ * - Repeats a reset that found no device. After the bridge has slept, the first reset may only
+ *   wake it: the wake-up takes 300 us typical, with no maximum specified, and misses that reset's
+ *   presence window. With the solder bridge S1 closed the host's reset pulse itself wakes the
+ *   bridge; with S1 open the bridge answers again once the driver has pulsed WAKEUP, at its next
+ *   power policy run (after the host's own Enable Sleep Mode, 1Eh, up to policy-interval later).
+ * - Writes 00h with Write Configuration (D2h) after every power-up of the bridge: SPD 00b,
+ *   100 kHz, the CHESTER standard. The DS28E17 starts at 400 kHz, and it runs from the CHESTER's
+ *   VDD, so this means after every loss of the CHESTER's supply too. Until then the target also
+ *   accepts 400 kHz.
+ * - Never sets 900 kHz (SPD 10b): it is outside the DS28E17's I2C timing table and above the
+ *   400 kHz that the TWIS target supports.
  */
 
 /** Version of the register map */
