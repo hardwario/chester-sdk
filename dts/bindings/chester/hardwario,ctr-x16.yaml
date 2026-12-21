@@ -78,4 +78,6 @@ properties:
     default: 10000
     description: |
       Interval (in milliseconds) of the power policy: +VIN measurement, the status block and,
-      with S1 open, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host
+      with S1 open, a WAKEUP pulse that undoes an Enable Sleep Mode command of the host. With S1
+      open the bridge stays awake on battery (2.6 mA typical, about 62 mAh a day), and after the
+      host's Enable Sleep Mode the module is off the host's bus for up to this interval.

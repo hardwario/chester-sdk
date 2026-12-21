@@ -26,9 +26,10 @@ config CTR_X16_POWER_POLICY
 	  With +VIN the bridge is kept awake. On battery with the solder bridge S1 closed (the driver
 	  sees it on GP3) it is put to sleep after the sleep timeout since the last transaction or
 	  the last bus activity seen on GP3, and the host's bus activity wakes it. With S1 open it is
-	  kept awake (a WAKEUP pulse every policy interval also undoes an Enable Sleep Mode command
-	  of the host). Disable it to control the bridge with ctr_x16_wake() and ctr_x16_sleep() from
-	  the application.
+	  kept awake, 2.6 mA typical or about 62 mAh a day (a WAKEUP pulse every policy interval also
+	  undoes an Enable Sleep Mode command of the host, which leaves the module off the bus until
+	  then). Disable it to control the bridge with ctr_x16_wake() and ctr_x16_sleep() from the
+	  application.
 
 config CTR_X16_SHELL
 	bool "CTR_X16_SHELL"

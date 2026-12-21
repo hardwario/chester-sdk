@@ -30,6 +30,13 @@
  * from it, so no overlay is needed for S1. With S1 closed GP3 is part of the host's 1-Wire bus:
  * the ctr_gpio channels b0-b3 of this slot must stay unused, and no other code (the GPIO
  * shell included) may make a GP pin of this slot an output.
+ *
+ * On battery (HPS.261005.01, Power policy): with S1 open, as delivered, nothing on the bus can
+ * wake the bridge, so the driver keeps it awake, 2.6 mA typical or about 62 mAh a day, and a
+ * host's Enable Sleep Mode (1Eh) takes the module off the bus until the next WAKEUP pulse, up to
+ * policy-interval (10 s by default) later. With S1 closed the bridge sleeps after the sleep
+ * timeout (0.3 uA typical) and the host's bus activity wakes it; R9 (330k, fitted on every unit)
+ * then draws 9 to 10 uA from VDD whenever the bus idles high, more than the sleeping bridge.
  */
 
 &i2c1 {
