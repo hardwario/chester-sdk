@@ -117,7 +117,10 @@ extern "C" {
 #define CTR_X16_ERROR_ADC_READ       BIT(1)
 /** Error flag: +VIN at or above the measurement range */
 #define CTR_X16_ERROR_VIN_RANGE      BIT(2)
-/** Error flag: the host wrote outside the command block (sticky) */
+/**
+ * Error flag: the last write of the host with data went outside the command block and was
+ * dropped; the next write with data sets or clears it (a register address alone leaves it)
+ */
 #define CTR_X16_ERROR_WRITE_REJECTED BIT(3)
 
 enum ctr_x16_power_source {

@@ -180,6 +180,15 @@ static bool policy_sleeps(const struct device *dev)
 	return get_sleep_timeout(get_data(dev)) > 0;
 }
 
+static void update_flag(struct ctr_x16_data *data, uint16_t flag, bool is_set)
+{
+	/* Called with the map lock held */
+	uint16_t flags = sys_get_le16(&data->map[CTR_X16_REG_ERROR_FLAGS]);
+
+	flags = is_set ? (flags | flag) : (flags & ~flag);
+	sys_put_le16(flags, &data->map[CTR_X16_REG_ERROR_FLAGS]);
+}
+
 static void mark_transaction(struct ctr_x16_data *data)
 {
 	/* Called from the TWIS interrupt with the map lock held */
@@ -206,12 +215,13 @@ static void on_buf_write_received(struct i2c_target_config *config, uint8_t *ptr
 		data->pointer = reg;
 
 		if (n > 0) {
-			if (reg < CTR_X16_REG_SLEEP_TIMEOUT ||
-			    reg + n > CTR_X16_REG_MEAS_REQUEST + 1) {
-				uint16_t flags = sys_get_le16(&data->map[CTR_X16_REG_ERROR_FLAGS]);
-				flags |= CTR_X16_ERROR_WRITE_REJECTED;
-				sys_put_le16(flags, &data->map[CTR_X16_REG_ERROR_FLAGS]);
-			} else {
+			bool rejected = reg < CTR_X16_REG_SLEEP_TIMEOUT ||
+					reg + n > CTR_X16_REG_MEAS_REQUEST + 1;
+
+			/* Reports the last write with data, so the host can check each write */
+			update_flag(data, CTR_X16_ERROR_WRITE_REJECTED, rejected);
+
+			if (!rejected) {
 				for (uint32_t i = 0; i < n; i++) {
 					uint32_t addr = reg + i;
 
@@ -436,15 +446,6 @@ static int do_sleep(const struct device *dev)
 	LOG_DBG("Bridge put to sleep");
 
 	return 0;
-}
-
-static void update_flag(struct ctr_x16_data *data, uint16_t flag, bool is_set)
-{
-	/* Called with the map lock held */
-	uint16_t flags = sys_get_le16(&data->map[CTR_X16_REG_ERROR_FLAGS]);
-
-	flags = is_set ? (flags | flag) : (flags & ~flag);
-	sys_put_le16(flags, &data->map[CTR_X16_REG_ERROR_FLAGS]);
 }
 
 /* Called with the lock held. The channel setup writes the configuration register: it is the
